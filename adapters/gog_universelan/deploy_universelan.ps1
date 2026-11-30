@@ -123,22 +123,9 @@ function Get-UniverseLANBuildVersion {
     return $null
 }
 
-function Get-GogAppId {
-    # Finds the game's GOG App ID from its "goggame-<id>.info" file - checks
-    # the game folder itself first, then falls back to a recursive search
-    # in case it's nested. Returns $null if no such file is found.
-    param([string]$GameFolder)
-    $infoFile = Get-ChildItem -LiteralPath $GameFolder -Filter 'goggame-*.info' -File -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if (-not $infoFile) {
-        $infoFile = Get-ChildItem -LiteralPath $GameFolder -Recurse -Filter 'goggame-*.info' -File -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-    }
-    if ($infoFile -and $infoFile.Name -match 'goggame-(?<id>\d+)\.info') {
-        return $Matches['id']
-    }
-    return $null
-}
+# Get-GogAppId lives in gog_info.ps1 (reads rootGameId so DLC .info files
+# never win over the base game).
+. (Join-Path $PSScriptRoot 'gog_info.ps1')
 
 function Invoke-DeployUniverseLan {
     param(

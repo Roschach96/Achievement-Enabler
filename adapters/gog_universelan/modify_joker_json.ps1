@@ -42,28 +42,15 @@ if ($missing.Count -gt 0) {
     exit 1
 }
 
-function Get-GogAppId {
-    # Finds the game's GOG App ID from its "goggame-<id>.info" file - checks
-    # the game folder itself first, then falls back to a recursive search.
-    param([string]$GameFolder)
-    $infoFile = Get-ChildItem -LiteralPath $GameFolder -Filter 'goggame-*.info' -File -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if (-not $infoFile) {
-        $infoFile = Get-ChildItem -LiteralPath $GameFolder -Recurse -Filter 'goggame-*.info' -File -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-    }
-    if ($infoFile -and $infoFile.Name -match 'goggame-(?<id>\d+)\.info') {
-        return $Matches['id']
-    }
-    return $null
-}
+# goggame-*.info readers (rootGameId, not the first file's gameId - see gog_info.ps1).
+. (Join-Path $PSScriptRoot 'gog_info.ps1')
 
 $appId = Get-GogAppId -GameFolder $gameFolder
 if (-not $appId) {
     Write-Host "[ERROR] No goggame-*.info found under $gameFolder - could not determine the GOG App ID."
     exit 1
 }
-Write-Host "[INFO] GOG App ID detected: $appId"
+Write-Host "[INFO] GOG App ID (base game): $appId"
 
 # Must match deploy_universelan.ps1 and where UniverseLAN reads achievements:
 # %LocalAppData%\UniverseLAN\<appid>. AE_APP_DATA is Roaming (%AppData%), so
@@ -82,6 +69,18 @@ try {
 } catch {
     Write-Host "[ERROR] Failed to create save folder: $_"
     exit 1
+}
+
+# Older AE builds took the first goggame-*.info's gameId, which could be a
+# DLC ID. Point out any such leftover folder so progress isn't silently lost.
+$leftovers = @()
+if (-not $CreateFolderOnly) { $leftovers = @(Get-GogInfoFiles -GameFolder $gameFolder |
+    Where-Object { $_.GameId -and $_.GameId -ne $appId } |
+    ForEach-Object { Join-Path $env:LOCALAPPDATA "UniverseLAN\$($_.GameId)" } |
+    Where-Object { Test-Path -LiteralPath $_ }) }
+foreach ($old in $leftovers) {
+    Write-Host "[WARN] Found a save folder under a DLC ID (made by an older AE version): $old"
+    Write-Host "[WARN] If it holds your progress, move its contents to: $savePath"
 }
 
 if ($CreateFolderOnly) { exit 0 }

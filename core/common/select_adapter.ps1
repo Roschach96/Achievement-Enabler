@@ -131,7 +131,7 @@ function Test-Excluded([string]$fullPath) {
 }
 
 # ── Search the game folder for each adapter's loader DLL names or marker files ──
-$matches = @()
+$adapterHits = @()
 foreach ($a in $adapters) {
     if ($a.LoaderNames.Count -eq 0 -and $a.MarkerFiles.Count -eq 0) { continue }
 
@@ -153,66 +153,68 @@ foreach ($a in $adapters) {
 
     if ($hitDescription) {
         Write-Host "[INFO] Found $hitDescription for adapter '$($a.Name)'."
-        $matches += [PSCustomObject]@{ Adapter = $a; AssetsDir = (Resolve-AssetsDir $a.Dir $a.AssetsGlob) }
+        $adapterHits += [PSCustomObject]@{ Adapter = $a; AssetsDir = (Resolve-AssetsDir $a.Dir $a.AssetsGlob) }
     }
 }
 
-if ($matches.Count -eq 1) {
-    $m = $matches[0]
+# ── Platform hints shared by the tie-breakers below ────────────────────────
+# steam_coldclient is the default adapter (no loader_dll_names), so a Steam
+# API DLL never shows up as a "match" above - report it explicitly so the
+# user sees every platform DLL the game ships.
+$steamDefault = @($adapters | Where-Object { $_.IsDefault }) | Select-Object -First 1
+$steamApi = $null
+foreach ($n in @('steam_api64.dll','steam_api.dll')) {
+    $steamApi = Get-ChildItem -LiteralPath $GameFolder -Recurse -File -Filter $n -Force -ErrorAction SilentlyContinue |
+        Where-Object { -not (Test-Excluded $_.FullName) } |
+        Select-Object -First 1
+    if ($steamApi) { break }
+}
+if ($steamApi -and $steamDefault) {
+    Write-Host "[INFO] Found $($steamApi.FullName) for adapter '$($steamDefault.Name)'."
+}
+# GOG installs always have goggame-*.info in the game root; Steam/Epic builds
+# that merely bundle Galaxy64.dll (cross-progression) don't.
+$gogInfo = Get-ChildItem -LiteralPath $GameFolder -File -Filter 'goggame-*.info' -Force -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if ($gogInfo) { Write-Host "[INFO] Found $($gogInfo.FullName) - this is a GOG install." }
 
-    # EOSSDK is often present only for multiplayer while achievements run
-    # through Steam. Offer a switch to the default (Steam) adapter before
-    # committing to the Epic pipeline.
-    if ($m.Adapter.Id -eq 'epic_nemirtingas_epic_emulator') {
-        $steamDefault = @($adapters | Where-Object { $_.IsDefault }) | Select-Object -First 1
+function Select-Steam([string]$reason) {
+    Write-Host "[INFO] $reason - using '$($steamDefault.Name)'."
+    Write-Selection $steamDefault.Id $steamDefault.Name $steamDefault.Dir (Resolve-AssetsDir $steamDefault.Dir $steamDefault.AssetsGlob)
+    exit 0
+}
 
-        # Only worth switching if the game actually ships a Steam API DLL.
-        $steamApi = $null
-        foreach ($n in @('steam_api64.dll','steam_api.dll')) {
-            $steamApi = Get-ChildItem -LiteralPath $GameFolder -Recurse -File -Filter $n -Force -ErrorAction SilentlyContinue |
-                Where-Object { -not (Test-Excluded $_.FullName) } |
-                Select-Object -First 1
-            if ($steamApi) { break }
-        }
+$matchIds = @($adapterHits | ForEach-Object { $_.Adapter.Id })
+$gogMatch = $adapterHits | Where-Object { $_.Adapter.Id -eq 'gog_universelan' } | Select-Object -First 1
 
-        if ($steamDefault -and $steamApi) {
-            Write-Host "[INFO] $($steamApi.Name) present - EOSSDK is likely multiplayer-only; using '$($steamDefault.Name)'."
-            Write-Selection $steamDefault.Id $steamDefault.Name $steamDefault.Dir (Resolve-AssetsDir $steamDefault.Dir $steamDefault.AssetsGlob)
-            exit 0
-        }
+# GOG build: goggame-*.info + Galaxy DLL wins over any EOSSDK / steam_api
+# leftovers (e.g. Blasphemous GOG ships all three).
+if ($gogMatch -and $gogInfo) {
+    if ($adapterHits.Count -gt 1 -or $steamApi) {
+        Write-Host "[INFO] goggame-*.info present - other platform DLLs are secondary (multiplayer/cross-progression)."
     }
+    Write-Host "[INFO] Auto-detected adapter '$($gogMatch.Adapter.Name)'."
+    Write-Selection $gogMatch.Adapter.Id $gogMatch.Adapter.Name $gogMatch.Adapter.Dir $gogMatch.AssetsDir
+    exit 0
+}
 
-    # Steam builds (e.g. The Witcher 3) bundle Galaxy64.dll for GOG
-    # cross-progression only. If a Steam API DLL is present and there is no
-    # goggame-*.info (GOG installs always have one in the game root), use the
-    # default (Steam) adapter instead of UniverseLAN.
-    if ($m.Adapter.Id -eq 'gog_universelan') {
-        $steamDefault = @($adapters | Where-Object { $_.IsDefault }) | Select-Object -First 1
-
-        $steamApi = $null
-        foreach ($n in @('steam_api64.dll','steam_api.dll')) {
-            $steamApi = Get-ChildItem -LiteralPath $GameFolder -Recurse -File -Filter $n -Force -ErrorAction SilentlyContinue |
-                Where-Object { -not (Test-Excluded $_.FullName) } |
-                Select-Object -First 1
-            if ($steamApi) { break }
-        }
-
-        $gogInfo = Get-ChildItem -LiteralPath $GameFolder -File -Filter 'goggame-*.info' -Force -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-
-        if ($steamDefault -and $steamApi -and -not $gogInfo) {
-            Write-Host "[INFO] $($steamApi.Name) present and no goggame-*.info - Galaxy DLL is likely cross-progression only; using '$($steamDefault.Name)'."
-            Write-Selection $steamDefault.Id $steamDefault.Name $steamDefault.Dir (Resolve-AssetsDir $steamDefault.Dir $steamDefault.AssetsGlob)
-            exit 0
-        }
+# Steam build: steam_api present, no goggame-*.info, and the only other hits
+# are Galaxy (cross-progression) / EOSSDK (multiplayer) DLLs.
+if ($steamDefault -and $steamApi -and -not $gogInfo -and $adapterHits.Count -ge 1) {
+    $others = @($matchIds | Where-Object { $_ -notin @('gog_universelan','epic_nemirtingas_epic_emulator') })
+    if ($others.Count -eq 0) {
+        Select-Steam "$($steamApi.Name) present and no goggame-*.info - Galaxy/EOSSDK DLLs are likely cross-progression/multiplayer only"
     }
+}
 
+if ($adapterHits.Count -eq 1) {
+    $m = $adapterHits[0]
     Write-Host "[INFO] Auto-detected adapter '$($m.Adapter.Name)'."
     Write-Selection $m.Adapter.Id $m.Adapter.Name $m.Adapter.Dir $m.AssetsDir
     exit 0
 }
 
-if ($matches.Count -eq 0) {
+if ($adapterHits.Count -eq 0) {
     # @(...) forces an array even when Where-Object matches exactly one item -
     # otherwise PowerShell "unwraps" a single match to a bare object with no
     # .Count property, and the -eq 1 check below silently never fires.
@@ -231,7 +233,9 @@ Write-Host "Could not unambiguously auto-detect which emulator adapter applies. 
 Write-Host ""
 $ordered = @($adapters | Sort-Object Priority)
 for ($i = 0; $i -lt $ordered.Count; $i++) {
-    Write-Host "  $($i+1)) $($ordered[$i].Name)"
+    $tag = ""
+    if ($ordered[$i].Id -in $matchIds -or ($ordered[$i].IsDefault -and $steamApi)) { $tag = "   <- detected" }
+    Write-Host "  $($i+1)) $($ordered[$i].Name)$tag"
 }
 Write-Host ""
 do { [string]$c = Read-Host "Select adapter (1-$($ordered.Count))" }
@@ -239,7 +243,7 @@ while ($c -notmatch '^\d+$' -or [int]$c -lt 1 -or [int]$c -gt $ordered.Count)
 $chosen = $ordered[[int]$c - 1]
 
 $chosenAssets = ""
-$m = $matches | Where-Object { $_.Adapter.Id -eq $chosen.Id } | Select-Object -First 1
+$m = $adapterHits | Where-Object { $_.Adapter.Id -eq $chosen.Id } | Select-Object -First 1
 if ($m) { $chosenAssets = $m.AssetsDir } else { $chosenAssets = Resolve-AssetsDir $chosen.Dir $chosen.AssetsGlob }
 
 Write-Selection $chosen.Id $chosen.Name $chosen.Dir $chosenAssets

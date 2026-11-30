@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-set "AE_VERSION=V6.2"
+set "AE_VERSION=V6.3"
 
 REM ============================================================================
 REM DEBUG LOGGING TOGGLE
@@ -47,7 +47,7 @@ REM The Steam-schema chain (dummy credentials, steam_appid.txt/Steam Store
 REM AppID lookup, SteamCMD manifest fetch, generate_emu_config achievement
 REM data) is Steam-only. It is skipped entirely whenever AE_STEAM_SCHEMA=0,
 REM which is set right after adapter selection for any non-Steam adapter:
-REM   - gog_universelan looks up its own GOG App ID from goggame-*.info
+REM   - gog_universelan looks up its own GOG App ID (rootGameId) from goggame-*.info
 REM     inside modify_joker_json.ps1
 REM   - epic_nemirtingas_epic_emulator looks up its Epic namespace/sandboxId
 REM     from egdata.app inside write_config.ps1
@@ -64,6 +64,7 @@ set "TOOLS_DIR=%~dp0"
 pushd "%TOOLS_DIR%"
 if errorlevel 1 (
     echo [ERROR] Could not switch to script folder: !TOOLS_DIR!
+    echo [ERROR] If the folder path contains "^!", rename it to remove that character.
     pause
     exit /b 1
 )
@@ -199,6 +200,18 @@ if defined UPDATE_AVAILABLE (
 )
 
 if not exist "%SystemDrive%\steamcmd" mkdir "%SystemDrive%\steamcmd"
+
+REM ========================================
+REM Setup checklist: AE files, path, write access, Python, GitHub,
+REM dummy_account.txt, tracker app. Exit 1 = at least one hard failure.
+REM ========================================
+powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\preflight_check.ps1" -GameFolder "%gameFolder%" -StateDir "%AE_STATE_DIR%" -CoreRoot "%CORE_DIR%" -AdaptersRoot "%ADAPTERS_ROOT%"
+if errorlevel 1 (
+    echo.
+    pause
+    exit /b 1
+)
+echo.
 
 REM Defender exclusion check: 0 = OK, 1 = missing exclusions, 2 = unknown,
 REM 3 = third-party AV (named on screen) -> 2/3 fall back to the one-time warning.

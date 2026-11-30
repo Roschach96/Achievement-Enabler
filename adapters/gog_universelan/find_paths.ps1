@@ -4,9 +4,12 @@
 #
 # EXE SELECTION PRIORITY:
 #   1. A "Launch *.lnk" shortcut in the game root -> resolve its target
-#      -> auto-select if the target exists on disk
-#   2. Only 1 .exe in total -> auto-select
-#   3. Interactive numbered list
+#      -> auto-select if the target exists on disk; if the game folder was
+#      moved/copied (shortcut still points at the old install path), the
+#      target is remapped onto the current game root
+#   2. Primary play task from goggame-<rootGameId>.info
+#   3. Only 1 .exe in total -> auto-select
+#   4. Interactive numbered list
 #
 # GOG installs (unlike SteamCMD ones) always ship a "Launch <Game>.lnk"
 # shortcut directly in the install root pointing at the real game exe, so
@@ -37,12 +40,28 @@ function Resolve-ShortcutTarget([string]$lnkPath) {
     }
 }
 
+function Resolve-MovedTarget([string]$target) {
+    # GOG shortcuts store an absolute path from install time. If the folder
+    # was moved (e.g. C:\GOG Games\X -> D:\Games\GOG Games\X), try the
+    # target's trailing path segments under the current game root, longest
+    # first, so "bin\x64\game.exe" wins over a stray "game.exe".
+    if (-not $target) { return $null }
+    $parts = $target.TrimEnd('\').Split('\')
+    for ($i = 1; $i -lt $parts.Count; $i++) {
+        $candidate = Join-Path $gameRoot ($parts[$i..($parts.Count - 1)] -join '\')
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
+
+. (Join-Path $PSScriptRoot 'gog_info.ps1')
+
 Write-Host ""
 Write-Host "Searching for executable files..."
 Write-Host ""
 
-$allExes = Get-ChildItem -Path $gameRoot -Recurse -Filter *.exe -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch $excludePattern }
+$allExes = @(Get-ChildItem -Path $gameRoot -Recurse -Filter *.exe -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -notmatch $excludePattern })
 
 $selectedExe = $null
 
@@ -53,14 +72,35 @@ $launchLnk = Get-ChildItem -LiteralPath $gameRoot -Filter 'Launch *.lnk' -File -
 if ($launchLnk) {
     Write-Host "[INFO] Found GOG launch shortcut: $($launchLnk.Name)"
     $target = Resolve-ShortcutTarget $launchLnk.FullName
-    if ($target -and (Test-Path -LiteralPath $target)) {
+    if ($target -and (Test-Path -LiteralPath $target -PathType Leaf) -and
+        $target.StartsWith($gameRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
         $selectedExe = Get-Item -LiteralPath $target
         Write-Host "[+] Auto-selected from shortcut target: $(Get-RelPath $selectedExe.FullName)"
     } else {
-        Write-Host "[WARN] Shortcut target not found on disk ('$target') - falling through to selection."
+        $remapped = Resolve-MovedTarget $target
+        if ($remapped) {
+            $selectedExe = Get-Item -LiteralPath $remapped
+            Write-Host "[INFO] Shortcut still points to the original install location ('$target')."
+            Write-Host "[INFO] The game folder was moved - using the same exe in the current folder instead."
+            Write-Host "[+] Auto-selected from shortcut target: $(Get-RelPath $selectedExe.FullName)"
+        } else {
+            Write-Host "[INFO] Shortcut target '$target' is not inside this game folder - trying goggame-*.info."
+        }
     }
 } else {
-    Write-Host "[INFO] No 'Launch *.lnk' shortcut found in game root - falling through to selection."
+    Write-Host "[INFO] No 'Launch *.lnk' shortcut found in game root - trying goggame-*.info."
+}
+
+# 2. Primary play task from the base game's goggame-*.info.
+if (-not $selectedExe) {
+    $infoRel = Get-GogPrimaryExeRel -GameFolder $gameRoot
+    if ($infoRel) {
+        $infoExe = Join-Path $gameRoot $infoRel
+        if (Test-Path -LiteralPath $infoExe -PathType Leaf) {
+            $selectedExe = Get-Item -LiteralPath $infoExe
+            Write-Host "[+] Auto-selected from goggame-*.info primary task: $(Get-RelPath $selectedExe.FullName)"
+        }
+    }
 }
 
 if (-not $selectedExe) {
@@ -92,11 +132,11 @@ Write-Host ""
 Write-Host "Searching for Galaxy loader DLL files..."
 Write-Host ""
 
-$allDlls = Get-ChildItem -Path $gameRoot -Recurse -Force -ErrorAction SilentlyContinue |
+$allDlls = @(Get-ChildItem -Path $gameRoot -Recurse -Force -ErrorAction SilentlyContinue |
     Where-Object {
         ($_.Name -ieq 'Galaxy.dll' -or $_.Name -ieq 'Galaxy64.dll') -and
         ($_.FullName -notmatch $excludePattern)
-    }
+    })
 
 $selectedDll = $null
 
