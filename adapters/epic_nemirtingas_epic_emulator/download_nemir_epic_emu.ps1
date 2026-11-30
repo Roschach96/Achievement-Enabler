@@ -248,5 +248,11 @@ function Invoke-DownloadNemirEpicEmu {
     }
 
     Write-Host ("[ERROR] Failed to download {0} from GitLab and no cached backup exists." -f $AssetPattern)
+    Write-Host  "[ERROR] A (403) Forbidden usually means GitLab blocks your network/region, or a VPN/proxy is in the way."
+    Write-Host  "[ERROR] Manual workaround:"
+    Write-Host  "[ERROR]   1. Open https://gitlab.com/Nemirtingas/EpicEmulatorRegistry/-/releases in a browser (use a VPN if needed)."
+    Write-Host  "[ERROR]   2. Download EOSSDK-Win64-Shipping.dll_no_network (and/or the Win32 one for 32-bit games)."
+    Write-Host ("[ERROR]   3. Put it in any subfolder of: {0}  (e.g. {1})" -f $repoDir, (Join-Path $repoDir 'manual'))
+    Write-Host  "[ERROR]   4. Run Achievement Enabler again - the cached copy will be used."
     return $null
 }

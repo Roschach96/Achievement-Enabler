@@ -73,6 +73,12 @@ Write-Host ""
 Write-Host "[INFO] Fetching Nemirtingas EpicEmulatorRegistry release..."
 $releaseDir = Invoke-DownloadNemirEpicEmu -CacheRoot $cacheRoot
 if (-not $releaseDir) {
+    # Still hand the namespace back, so the orchestrator's later
+    # modify_joker_json.ps1 steps don't fail with a misleading
+    # "missing env var(s): AE_EPIC_NAMESPACE" on top of the real error.
+    if ($namespace) {
+        [System.IO.File]::WriteAllLines((Join-Path $gameFolder "_ae_final_exe.cmd"), @("set `"AE_EPIC_NAMESPACE=$namespace`""), [System.Text.Encoding]::ASCII)
+    }
     Write-Host "[ERROR] Could not obtain EOSSDK loader DLL - aborting."
     exit 1
 }
