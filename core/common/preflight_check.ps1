@@ -152,22 +152,10 @@ else {
     Hint "Check your connection, proxy, DNS blocker or firewall."
 }
 
-# 9. Steam dummy account (only Steam games need it)
-$dummy = Join-Path $StateDir 'dummy_account.txt'
-if (Test-Path -LiteralPath $dummy) {
-    $lines = @(Get-Content -LiteralPath $dummy -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })
-    if ($lines.Count -ge 2) { Ok "dummy_account.txt present." }
-    else {
-        Warn "dummy_account.txt is incomplete: $dummy"
-        Hint "Line 1: throwaway Steam username, Line 2: its password. Required for Steam games."
-    }
-} else {
-    Warn "dummy_account.txt not found: $dummy"
-    Hint "Required for Steam games only (GOG/Epic/EA/Ubisoft don't need it)."
-    Hint "Create it with Line 1: throwaway Steam username, Line 2: its password."
-}
+# (dummy_account.txt is checked in the .bat after adapter selection -
+#  only Steam-schema adapters need it.)
 
-# 10. Achievement tracker
+# 9. Achievement tracker
 $hasJoker = Test-Path -LiteralPath (Join-Path $env:APPDATA 'Achievements')
 $hasAW    = Test-Path -LiteralPath (Join-Path $env:APPDATA 'Achievement Watcher')
 if ($hasJoker) { Ok "Achievements (Jokerverse) app detected." }
@@ -180,7 +168,7 @@ elseif ($hasAW) {
     Hint "(If it is installed, launch it once so it creates its %AppData% folder.)"
 }
 
-# 11. Leftovers from an interrupted run
+# 10. Leftovers from an interrupted run
 $stale = @(Get-ChildItem -LiteralPath $GameFolder -File -Filter '_ae_*.cmd' -Force -ErrorAction SilentlyContinue)
 if ($stale.Count -gt 0) {
     $stale | Remove-Item -Force -ErrorAction SilentlyContinue

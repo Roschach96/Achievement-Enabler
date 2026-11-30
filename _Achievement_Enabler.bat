@@ -203,7 +203,7 @@ if not exist "%SystemDrive%\steamcmd" mkdir "%SystemDrive%\steamcmd"
 
 REM ========================================
 REM Setup checklist: AE files, path, write access, Python, GitHub,
-REM dummy_account.txt, tracker app. Exit 1 = at least one hard failure.
+REM tracker app. Exit 1 = at least one hard failure.
 REM ========================================
 powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\preflight_check.ps1" -GameFolder "%gameFolder%" -StateDir "%AE_STATE_DIR%" -CoreRoot "%CORE_DIR%" -AdaptersRoot "%ADAPTERS_ROOT%"
 if errorlevel 1 (
@@ -247,6 +247,68 @@ call "%gameFolder%\_ae_adapter.cmd"
 del /Q "%gameFolder%\_ae_adapter.cmd"
 echo [INFO] Using adapter: %AE_ADAPTER_NAME%  (id: %AE_ADAPTER_ID%)
 echo.
+
+REM ========================================
+REM Non-Steam adapters (no Steam schema/manifest to fetch - they resolve
+REM their own App ID and achievement data independently) are listed here
+REM once. Every downstream Steam-only step gates on AE_STEAM_SCHEMA instead
+REM of repeating an adapter-id check, so adding another non-Steam adapter
+REM later only requires editing this one line.
+REM ========================================
+set "AE_STEAM_SCHEMA=1"
+if "%AE_ADAPTER_ID%"=="gog_universelan" set "AE_STEAM_SCHEMA=0"
+if "%AE_ADAPTER_ID%"=="epic_nemirtingas_epic_emulator" set "AE_STEAM_SCHEMA=0"
+if "%AE_ADAPTER_ID%"=="ea_origin_emulator" set "AE_STEAM_SCHEMA=0"
+
+REM ========================================
+REM STEP 1a: Throwaway Steam credentials for generate_emu_config
+REM Needed by every AE_STEAM_SCHEMA=1 adapter (Steam ColdClient, Uplay R1/R2).
+REM GOG/Epic/EA skip it and need no dummy_account.txt. Runs right after
+REM adapter selection so a missing file fails before any downloads.
+REM ========================================
+set "GSE_CFG_USERNAME="
+set "GSE_CFG_PASSWORD="
+if "%AE_STEAM_SCHEMA%"=="0" goto :skip_dummy_creds
+
+set "dummyCredsFile=%AE_STATE_DIR%\dummy_account.txt"
+if not exist "%dummyCredsFile%" (
+    echo.
+    echo [ERROR] dummy_account.txt not found: !dummyCredsFile!
+    echo [ERROR] Create this file in %AE_STATE_DIR% with:
+    echo         Line 1: a throwaway Steam account username
+    echo         Line 2: a throwaway Steam account password
+    echo.
+    pause
+    exit /b 1
+)
+
+REM --- Normalize line endings first (LF-only files break set /p), then read
+REM --- creds with set /p so ! ^ % & " survive under EnableDelayedExpansion.
+set "_credTmp=%TEMP%\ae_dummy_creds_%RANDOM%.txt"
+more < "%dummyCredsFile%" > "%_credTmp%"
+<"%_credTmp%" (
+    set /p "GSE_CFG_USERNAME="
+    set /p "GSE_CFG_PASSWORD="
+)
+del /Q "%_credTmp%" >nul 2>&1
+:_ae_trimU
+if defined GSE_CFG_USERNAME if "!GSE_CFG_USERNAME:~-1!"==" " (set "GSE_CFG_USERNAME=!GSE_CFG_USERNAME:~0,-1!" & goto _ae_trimU)
+:_ae_trimP
+if defined GSE_CFG_PASSWORD if "!GSE_CFG_PASSWORD:~-1!"==" " (set "GSE_CFG_PASSWORD=!GSE_CFG_PASSWORD:~0,-1!" & goto _ae_trimP)
+
+if not defined GSE_CFG_USERNAME (
+    echo [ERROR] Line 1 ^(username^) missing or empty in dummy_account.txt
+    pause
+    exit /b 1
+)
+if not defined GSE_CFG_PASSWORD (
+    echo [ERROR] Line 2 ^(password^) missing or empty in dummy_account.txt
+    pause
+    exit /b 1
+)
+echo Dummy account environment variables are ready.
+echo.
+:skip_dummy_creds
 
 REM ========================================
 REM Warn early if nothing can track achievements for this adapter.
@@ -296,18 +358,6 @@ echo.
 pause
 echo.
 :skip_tracker_warn
-
-REM ========================================
-REM Non-Steam adapters (no Steam schema/manifest to fetch - they resolve
-REM their own App ID and achievement data independently) are listed here
-REM once. Every downstream Steam-only step gates on AE_STEAM_SCHEMA instead
-REM of repeating an adapter-id check, so adding another non-Steam adapter
-REM later only requires editing this one line.
-REM ========================================
-set "AE_STEAM_SCHEMA=1"
-if "%AE_ADAPTER_ID%"=="gog_universelan" set "AE_STEAM_SCHEMA=0"
-if "%AE_ADAPTER_ID%"=="epic_nemirtingas_epic_emulator" set "AE_STEAM_SCHEMA=0"
-if "%AE_ADAPTER_ID%"=="ea_origin_emulator" set "AE_STEAM_SCHEMA=0"
 
 REM ========================================
 REM STEP 1b: Automatic crack-state pre-flight checks (no user prompt)
@@ -404,55 +454,6 @@ REM %AppData%\GSE Saves\settings\configs.main.ini (created from the cached
 REM GBE Fork configs.main.EXAMPLE.ini if it doesn't exist yet), and delete
 REM any configs.main.ini inside the game folder (except under _ColdClient).
 powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\ensure_gse_global_settings.ps1" -CacheDir "%GBE_CACHE_DIR%" -Tag "%GBE_SEL_TAG%" -Variant "%GBE_SELECTED_VARIANT%" -GameFolder "%gameFolder%"
-
-REM ========================================
-REM STEP 3: Throwaway Steam credentials for generate_emu_config
-REM (Steam-schema only - GOG has no Steam achievement schema to fetch, so
-REM gog_universelan skips this entirely and needs no dummy_account.txt.)
-REM ========================================
-set "GSE_CFG_USERNAME="
-set "GSE_CFG_PASSWORD="
-if "%AE_STEAM_SCHEMA%"=="0" goto :skip_dummy_creds
-
-set "dummyCredsFile=%AE_STATE_DIR%\dummy_account.txt"
-if not exist "%dummyCredsFile%" (
-    echo.
-    echo [ERROR] dummy_account.txt not found: !dummyCredsFile!
-    echo [ERROR] Create this file in %AE_STATE_DIR% with:
-    echo         Line 1: a throwaway Steam account username
-    echo         Line 2: a throwaway Steam account password
-    echo.
-    pause
-    exit /b 1
-)
-
-REM --- Normalize line endings first (LF-only files break set /p), then read
-REM --- creds with set /p so ! ^ % & " survive under EnableDelayedExpansion.
-set "_credTmp=%TEMP%\ae_dummy_creds_%RANDOM%.txt"
-more < "%dummyCredsFile%" > "%_credTmp%"
-<"%_credTmp%" (
-    set /p "GSE_CFG_USERNAME="
-    set /p "GSE_CFG_PASSWORD="
-)
-del /Q "%_credTmp%" >nul 2>&1
-:_ae_trimU
-if defined GSE_CFG_USERNAME if "!GSE_CFG_USERNAME:~-1!"==" " (set "GSE_CFG_USERNAME=!GSE_CFG_USERNAME:~0,-1!" & goto _ae_trimU)
-:_ae_trimP
-if defined GSE_CFG_PASSWORD if "!GSE_CFG_PASSWORD:~-1!"==" " (set "GSE_CFG_PASSWORD=!GSE_CFG_PASSWORD:~0,-1!" & goto _ae_trimP)
-
-if not defined GSE_CFG_USERNAME (
-    echo [ERROR] Line 1 ^(username^) missing or empty in dummy_account.txt
-    pause
-    exit /b 1
-)
-if not defined GSE_CFG_PASSWORD (
-    echo [ERROR] Line 2 ^(password^) missing or empty in dummy_account.txt
-    pause
-    exit /b 1
-)
-echo Dummy account environment variables are ready.
-echo.
-:skip_dummy_creds
 
 REM ========================================
 REM STEP 4: Detect game name + Steam AppID
