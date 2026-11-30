@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-set "AE_VERSION=V6.3"
+set "AE_VERSION=V6.4"
 
 REM ============================================================================
 REM DEBUG LOGGING TOGGLE
