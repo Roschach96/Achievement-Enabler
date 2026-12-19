@@ -1,0 +1,44 @@
+name: /code command
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  issues: write
+jobs:
+  reply:
+    # Only the repo owner / collaborators can trigger it, and only with a "/code" comment.
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.comment.body != '' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            if (context.payload.comment.body.trim().toLowerCase() !== '/code') {
+              core.info('Not a /code command - skipping.');
+              return;
+            }
+            const repoUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}`;
+            const author = context.payload.issue.user.login;
+            const body = [
+              `@${author} please try the latest files from GitHub, they may already contain the fix for this issue:`,
+              '',
+              `1. Open ${repoUrl}`,
+              '2. Click the green **<> Code** button',
+              '3. Choose **Download ZIP**',
+              '4. Extract it and run the new `_Achievement_Enabler.bat` (plus your adapter files) on the game again',
+              '',
+              'If the problem is still there, please attach the new `AE_log.txt` here.'
+            ].join('\n');
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.payload.issue.number,
+              body
+            });
+            // Remove the "/code" command comment to keep the thread clean.
+            await github.rest.issues.deleteComment({
+              ...context.repo,
+              comment_id: context.payload.comment.id
+            });
