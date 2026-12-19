@@ -208,9 +208,13 @@ def make_shim(exe):
 
 
 def schedule_self_delete(exe):
-    cmd = 'ping 127.0.0.1 -n 3 >nul & del /f /q "%s"' % exe
-    subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000,  # CREATE_NO_WINDOW
-                     close_fds=True, cwd=os.path.dirname(exe))
+    """Delete the .exe after this process has exited. The file stays locked
+    for a while (the onefile bootloader first removes its temp folder, and
+    Defender may be scanning it), so keep retrying for up to ~60 seconds."""
+    cmd = ('cmd /d /c for /L %%i in (1,1,60) do @if exist "%s" '
+           '(ping -n 2 127.0.0.1 >nul & del /f /q "%s" >nul 2>&1)') % (exe, exe)
+    subprocess.Popen(cmd, creationflags=0x08000000 | 0x00000200,  # NO_WINDOW | NEW_PROCESS_GROUP
+                     close_fds=True, cwd=os.environ.get("SystemRoot", "C:\\Windows"))
 
 
 def launch():
