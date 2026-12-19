@@ -11,7 +11,9 @@ Keyless fallback order (first source with usable data wins):
 Output matches generate_emu_config's format (displayName/description are
 {"english": ...} dicts), so every adapter reads it unchanged.
 
-Usage: achievements_fallback.py <appid> <steam_settings_dir> [--languages english,german,...]
+Usage: achievements_fallback.py <appid> <steam_settings_dir> [--languages all|english,german,...]
+Translations: every Steam language is requested; languages the game doesn't
+have (Steam answers in English) are left out.
 Exit code: 0 = achievements.json written, 1 = no source returned usable data.
 """
 import argparse
@@ -77,15 +79,65 @@ def validate(achs):
     return out
 
 
+# Steam's API language codes (english first). Unsupported languages come back
+# as the English text, so a language is kept only if at least one entry differs.
+STEAM_LANGUAGES = [
+    "english", "german", "french", "italian", "spanish", "latam", "brazilian",
+    "portuguese", "russian", "polish", "czech", "hungarian", "romanian",
+    "bulgarian", "greek", "ukrainian", "turkish", "dutch", "danish", "finnish",
+    "norwegian", "swedish", "japanese", "koreana", "schinese", "tchinese",
+    "thai", "vietnamese", "indonesian", "arabic",
+]
+# Key names as generate_emu_config writes them.
+LANG_KEY = {"latam": "LATAM"}
+
+
+def merge_languages(achs, fetch_one, languages):
+    """fetch_one(lang) -> {api_id: (name, desc)}; runs in parallel, merges into
+    achs[i]["loc"][lang] only for languages that are really translated."""
+    others = [l for l in languages if l != "english"]
+    if not achs or not others:
+        return
+    eng = {a["id"]: (a["name"], a["desc"]) for a in achs}
+
+    def job(lang):
+        try:
+            return lang, fetch_one(lang)
+        except Exception:
+            return lang, {}
+
+    kept = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        for lang, loc in ex.map(job, others):
+            if not loc or all(loc.get(i) == eng[i] for i in eng if i in loc):
+                continue  # not available / English fallback only
+            kept.append(lang)
+            for a in achs:
+                if a["id"] in loc:
+                    a.setdefault("loc", {})[LANG_KEY.get(lang, lang)] = loc[a["id"]]
+    print(f"[INFO]   Translations found: {', '.join(['english'] + kept)}")
+
+
 # ── 1. Steam GetGameAchievements (keyless) ──────────────────────────────────
-def from_steam_api(appid, lang="english"):
+def from_steam_api(appid, languages=("english",)):
+    achs, param = _steam_api_lang(appid, "english")
+    if achs:
+        def fetch(lang):
+            got, _ = _steam_api_lang(appid, lang, (param,))
+            return {a["id"]: (a["name"], a["desc"]) for a in got}
+        merge_languages(achs, fetch, languages)
+    return achs
+
+
+def _steam_api_lang(appid, lang, params=("language", "l")):
     base = "https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/"
-    for param in ("language", "l"):
+    for param in params:
         url = f"{base}?appid={appid}&{param}={lang}"
         try:
             data = json.loads(http_get(url))
         except Exception as e:
-            print(f"[INFO]   GetGameAchievements ({param}=) failed: {e}")
+            if lang == "english":
+                print(f"[INFO]   GetGameAchievements ({param}=) failed: {e}")
             continue
         raw = (data.get("response") or {}).get("achievements") or []
         achs = validate([{
@@ -98,8 +150,8 @@ def from_steam_api(appid, lang="english"):
             "percent": to_pct(a.get("player_percent_unlocked")),
         } for a in raw if isinstance(a, dict)])
         if achs:
-            return achs
-    return []
+            return achs, param
+    return [], None
 
 
 # ── 2. Steam Community embedded JSON ────────────────────────────────────────
@@ -241,17 +293,9 @@ def from_community(appid, languages):
     except Exception as e:
         print(f"[INFO]   Steam Community page failed: {e}")
         return []
-    for lang in languages:
-        if lang == "english" or not achs:
-            continue
-        try:
-            loc = {a["id"]: a for a in _community_page(appid, lang)}
-        except Exception as e:
-            print(f"[INFO]   Steam Community ({lang}) failed: {e}")
-            continue
-        for a in achs:
-            if a["id"] in loc:  # matched by achievement API ID
-                a.setdefault("loc", {})[lang] = (loc[a["id"]]["name"], loc[a["id"]]["desc"])
+    def fetch(lang):  # matched by achievement API ID
+        return {a["id"]: (a["name"], a["desc"]) for a in _community_page(appid, lang)}
+    merge_languages(achs, fetch, languages)
     return achs
 
 
@@ -348,6 +392,143 @@ def from_steamdb(appid):
         return []
 
 
+# ── configs.app.ini (DLC list + cloud-save folders) ─────────────────────────
+def fetch_dlcs(appid):
+    """[(dlc_id, name)] from the public Store API, or None if the lookup failed."""
+    try:
+        data = json.loads(http_get(
+            f"https://store.steampowered.com/api/appdetails?appids={appid}&cc=us&l=english"))
+        entry = data.get(str(appid)) or {}
+        if not entry.get("success"):
+            return None
+        ids = [int(x) for x in (entry.get("data") or {}).get("dlc") or []]
+    except Exception as e:
+        print(f"[INFO]   DLC lookup failed: {e}")
+        return None
+    names = {}
+    if ids:  # names for all DLCs in one call
+        try:
+            req = {"ids": [{"appid": i} for i in ids],
+                   "context": {"language": "english", "country_code": "US"},
+                   "data_request": {}}
+            url = ("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json="
+                   + urllib.parse.quote(json.dumps(req)))
+            for it in (json.loads(http_get(url)).get("response") or {}).get("store_items") or []:
+                if it.get("appid") and it.get("name"):
+                    names[int(it["appid"])] = it["name"]
+        except Exception:
+            pass
+
+        def one(i):  # fallback per DLC
+            try:
+                d = json.loads(http_get(
+                    f"https://store.steampowered.com/api/appdetails?appids={i}&cc=us&l=english"))
+                return i, ((d.get(str(i)) or {}).get("data") or {}).get("name")
+            except Exception:
+                return i, None
+        missing = [i for i in ids if i not in names]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            for i, n in ex.map(one, missing):
+                if n:
+                    names[i] = n
+    return [(i, names.get(i) or f"DLC {i}") for i in ids]
+
+
+def _vdf_parse(text):
+    """Minimal KeyValues parser for SteamCMD's app_info_print output."""
+    toks = [(re.sub(r'\\(.)', r'\1', q), b)  # unescape \\ and \"
+            for q, b in re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', text)]
+    pos = 0
+
+    def block():
+        nonlocal pos
+        d = {}
+        while pos < len(toks):
+            key, brace = toks[pos]
+            pos += 1
+            if brace == "}":
+                return d
+            if brace == "{":
+                continue
+            if pos < len(toks) and toks[pos][1] == "{":
+                pos += 1
+                d[key] = block()
+            elif pos < len(toks):
+                d[key] = toks[pos][0]
+                pos += 1
+        return d
+    return block()
+
+
+def _find_key(node, key):
+    if isinstance(node, dict):
+        if key in node:
+            return node[key]
+        for v in node.values():
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    return None
+
+
+def cloud_dirs(manifest_path):
+    """{"win": [...], "linux": [...]} from the manifest's ufs/savefiles, as
+    generate_emu_config writes them ({::root::}/path)."""
+    try:
+        with open(manifest_path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return {}
+    i = text.find("{")
+    ufs = _find_key(_vdf_parse(text[i:] if i >= 0 else text), "ufs")
+    saves = (ufs or {}).get("savefiles") if isinstance(ufs, dict) else None
+    if not isinstance(saves, dict):
+        return {}
+
+    def fmt(root, path):
+        path = re.sub(r"[\\/]+", "/", path).strip("/")
+        path = re.sub(r"\{(\w+)\}", r"{::\1::}", path)  # {64BitSteamID} -> {::64BitSteamID::}
+        return "{::" + root + "::}" + ("/" + path if path else "")
+
+    win, linux = [], []
+    for e in saves.values():
+        if not isinstance(e, dict) or not e.get("root"):
+            continue
+        d = fmt(e["root"], e.get("path", ""))
+        plats = (e.get("platforms") or {}).values() if isinstance(e.get("platforms"), dict) else []
+        plats = {p.lower() for p in plats}
+        if not plats or "windows" in plats or "all" in plats:
+            if d not in win:
+                win.append(d)
+        if not plats or "linux" in plats or "all" in plats or "windows" in plats:
+            if d not in linux:
+                linux.append(d)
+    return {k: v for k, v in (("win", win), ("linux", linux)) if v}
+
+
+def write_app_ini(appid, steam_settings, manifest):
+    path = os.path.join(steam_settings, "configs.app.ini")
+    if os.path.isfile(path):
+        return  # generate_emu_config's own file wins
+    dlcs = fetch_dlcs(appid)
+    dirs = cloud_dirs(manifest) if manifest else {}
+    if not dlcs and not dirs:
+        return
+    out = []
+    if dlcs:
+        out += ["[app::dlcs]", "# should the emu report all DLCs as unlocked, default=1",
+                "unlock_all=0"] + [f"{i}={n}" for i, n in dlcs] + [""]
+    for plat in ("win", "linux"):
+        if plat in dirs:
+            out += [f"[app::cloud_save::{plat}]"] + [
+                f"dir{n}={d}" for n, d in enumerate(dirs[plat], 1)] + [""]
+    os.makedirs(steam_settings, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+    print(f"[INFO] configs.app.ini written: {len(dlcs or [])} DLC(s), "
+          f"{len(dirs.get('win', []))} cloud-save folder(s).")
+
+
 # ── output ──────────────────────────────────────────────────────────────────
 def _download(url, dest):
     if os.path.isfile(dest) and os.path.getsize(dest) > 0:
@@ -413,16 +594,25 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("appid")
     ap.add_argument("steam_settings")
-    ap.add_argument("--languages", default="english")
+    ap.add_argument("--manifest", default=os.environ.get("AE_MANIFEST_FILE"),
+                    help="SteamCMD app_info_print output (for cloud-save folders)")
+    ap.add_argument("--languages", default="all",
+                    help="'all' (default) or a comma list of Steam language codes")
     args = ap.parse_args()
     appid = args.appid.strip()
-    langs = [l.strip().lower() for l in args.languages.split(",") if l.strip()]
+    langs = (STEAM_LANGUAGES if args.languages.strip().lower() == "all"
+             else [l.strip().lower() for l in args.languages.split(",") if l.strip()])
 
     sources = (
-        ("Steam GetGameAchievements (keyless)", lambda: from_steam_api(appid)),
+        ("Steam GetGameAchievements (keyless)", lambda: from_steam_api(appid, langs)),
         ("Steam Community embedded JSON", lambda: from_community(appid, langs)),
         ("SteamDB", lambda: from_steamdb(appid)),
     )
+    try:
+        write_app_ini(appid, args.steam_settings, args.manifest)
+    except Exception as e:
+        print(f"[INFO]   configs.app.ini not written: {e}")
+
     for label, fn in sources:
         print(f"[INFO] Achievement fallback: trying {label}...")
         achs = fn()

@@ -14,11 +14,20 @@ These don't need additional adapter files:
 
 ## Usage
 
-1. Extract the zipped release to a folder
-2. (GOG, EA and Epic don't need this step) Create `%SystemDrive%\steamcmd\_AchievementEnabler\dummy_account.txt` (line 1: username, line 2: password) and fill in your "throwaway Steam account" details
+1. Download the source files from GitHub and the additional adapter files your platform needs (see "Compatible platforms") from the forum
+2. Put the adapter files into their `adapters\<adapter folder>\` as shown in the Layout section below
+3. (GOG, EA and Epic don't need this step) Create `%SystemDrive%\steamcmd\_AchievementEnabler\dummy_account.txt` (line 1: username, line 2: password) and fill in your "throwaway Steam account" details
 4. Keep a backup of these files somewhere because the script will delete all script related files from the game's folder after it finishes
 5. Copy all script files to the game's main folder
 6. Run _Achievement_Enabler.bat and follow the steps
+
+### Optional: build a single Achievement_Enabler.exe
+
+One .exe that contains everything above (scripts + your adapter files) and has Python built in, so Python doesn't need to be installed.
+
+1. Do steps 1-2 above in the downloaded source folder
+2. Install Python 3 (only needed for building) and run from that folder: `py -3 build\build_exe.py`
+3. Copy `dist\Achievement_Enabler.exe` to the game's main folder and run it instead of the .bat (it deletes itself after a completed run, so keep a copy)
 
 ## Settings
 The settings of Achievement Enabler can be found in the folder below where you can change them:

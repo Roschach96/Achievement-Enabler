@@ -404,7 +404,7 @@ exit /b 0
 REM ==========================================================================
 REM :FetchSelfUpdate  <Tag>  <AE_STATE_DIR>  <BackupFolder>
 REM
-REM Downloads the project's own release zip (Roschach96/Achievement-Enabler,
+REM Downloads the project's own release .exe (or its zip if it has none) (Roschach96/Achievement-Enabler,
 REM tag <Tag>) into <AE_STATE_DIR>\<Tag>\, extracts it there, then mirrors
 REM that extracted folder into <BackupFolder>. <AE_STATE_DIR>\<Tag>\ is what
 REM the orchestrator's update check treats as "the currently installed
@@ -439,6 +439,12 @@ del "%FSU_PS1%" >nul 2>&1
 >>"%FSU_PS1%" echo $h = @{'User-Agent'='AchievementEnablerSetup'}
 >>"%FSU_PS1%" echo try {
 >>"%FSU_PS1%" echo     $rel = Invoke-RestMethod -Headers $h -Uri (('https://api.github.com/repos/Roschach96/Achievement-Enabler/releases/tags/{0}') -f $env:FSU_TAG)
+>>"%FSU_PS1%" echo     $exe = $rel.assets ^| Where-Object { $_.name -like '*.exe' } ^| Select-Object -First 1
+>>"%FSU_PS1%" echo     if ($exe) {
+>>"%FSU_PS1%" echo         New-Item -ItemType Directory -Force -Path $env:FSU_UNZIP ^| Out-Null
+>>"%FSU_PS1%" echo         Invoke-WebRequest -Headers $h -Uri $exe.browser_download_url -OutFile (Join-Path $env:FSU_UNZIP $exe.name)
+>>"%FSU_PS1%" echo         exit 0
+>>"%FSU_PS1%" echo     }
 >>"%FSU_PS1%" echo     $asset = $rel.assets ^| Where-Object { $_.name -like '*.zip' } ^| Select-Object -First 1
 >>"%FSU_PS1%" echo     $uri = if ($asset) { $asset.browser_download_url } else { $rel.zipball_url }
 >>"%FSU_PS1%" echo     Invoke-WebRequest -Headers $h -Uri $uri -OutFile $env:FSU_ZIP

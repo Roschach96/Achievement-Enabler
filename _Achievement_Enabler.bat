@@ -79,8 +79,31 @@ REM --- Run generate_emu_config (CHESIRE's fork) with -aw. It writes its
 REM     "output" folder relative to the CURRENT directory, so run it from inside
 REM     generate_emu_config to keep output out of the game root.
 :RunGec
+REM     If Steam's login servers are down it asks "Steam is down. Keep
+REM     retrying? [y/n]" - "n" is piped in so it never waits for the user.
+REM     It can also hang silently on the Steam login. It only creates its
+REM     output\<appid> folder once logged in and generating, so: if that
+REM     folder hasn't appeared within GEC_LOGIN_TIMEOUT_SEC (5s), the login
+REM     is treated as failed - its process tree is killed, GEC_TIMED_OUT=1 is
+REM     set and AE goes on to the keyless fallbacks. Once logged in it may
+REM     run up to GEC_TOTAL_TIMEOUT_SEC (10 min) to download everything.
+set "GEC_TIMED_OUT="
+if not defined GEC_LOGIN_TIMEOUT_SEC set "GEC_LOGIN_TIMEOUT_SEC=5"
+if not defined GEC_TOTAL_TIMEOUT_SEC set "GEC_TOTAL_TIMEOUT_SEC=600"
 pushd generate_emu_config
-call generate_emu_config -aw %gameAppID%
+REM A leftover output folder (e.g. from an aborted run) would look like a
+REM successful login, so start clean.
+if exist "output\%gameAppID%" rmdir /S /Q "output\%gameAppID%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$out = Join-Path (Get-Location).Path ('output\' + $env:gameAppID); $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/c echo n| generate_emu_config -aw ' + $env:gameAppID) -WorkingDirectory (Get-Location).Path -NoNewWindow -PassThru; $start = [DateTime]::UtcNow; while (-not $p.HasExited) { $t = ([DateTime]::UtcNow - $start).TotalSeconds; if ((-not (Test-Path -LiteralPath $out)) -and $t -ge [int]$env:GEC_LOGIN_TIMEOUT_SEC) { taskkill /T /F /PID $p.Id 2>&1 | Out-Null; exit 3 }; if ($t -ge [int]$env:GEC_TOTAL_TIMEOUT_SEC) { taskkill /T /F /PID $p.Id 2>&1 | Out-Null; exit 4 }; Start-Sleep -Milliseconds 250 }; exit 0"
+if errorlevel 4 (
+    set "GEC_TIMED_OUT=1"
+    echo.
+    echo [WARN] generate_emu_config did not finish within %GEC_TOTAL_TIMEOUT_SEC% seconds - stopped it, using the fallback sources instead.
+) else if errorlevel 3 (
+    set "GEC_TIMED_OUT=1"
+    echo.
+    echo [WARN] Steam login did not succeed within %GEC_LOGIN_TIMEOUT_SEC% seconds - stopped generate_emu_config, using the fallback sources instead.
+)
 popd
 goto :eof
 
@@ -168,7 +191,9 @@ if exist "%UPDATE_STAMP_FILE%" (
 if defined UC_PY if "%UC_DUE%"=="1" (
     echo.
     echo [INFO] Checking for Achievement Enabler updates...
-    "%UC_PY%" %UC_PY_ARG% "%COMMON_DIR%\check_update.py" --current-tag "%AE_VERSION%" --result-file "%UPDATE_RESULT_CMD%" --changelog-file "%UPDATE_CHANGELOG_FILE%" --skip-file "%UPDATE_SKIP_FILE%" >"%UPDATE_LOG%" 2>&1
+    REM "call": under Achievement_Enabler.exe "py" is a .cmd shim, and a .cmd
+    REM started without "call" would end this script instead of returning.
+    call "%UC_PY%" %UC_PY_ARG% "%COMMON_DIR%\check_update.py" --current-tag "%AE_VERSION%" --result-file "%UPDATE_RESULT_CMD%" --changelog-file "%UPDATE_CHANGELOG_FILE%" --skip-file "%UPDATE_SKIP_FILE%" >"%UPDATE_LOG%" 2>&1
     set "UC_STARTED=1"
     >"%UPDATE_STAMP_FILE%" echo %DATE% %TIME%
 )
@@ -687,6 +712,9 @@ set "GEC_OUT_DIR=generate_emu_config\output\%gameAppID%"
 
 call :RunGec
 set "GEC_STEAM_SETTINGS=!GEC_OUT_DIR!\steam_settings"
+REM A timed-out run means the Steam login is hanging - a second run with the
+REM SteamLadder list would hang the same way, so go straight to the fallbacks.
+if defined GEC_TIMED_OUT goto :gec_fallbacks
 
 set "AE_ACHIEVEMENTS_MISSING=0"
 if not exist "!GEC_STEAM_SETTINGS!\achievements.json" set "AE_ACHIEVEMENTS_MISSING=1"
@@ -724,6 +752,7 @@ if defined TOP_OWNERS_UPDATED (
     if "%AE_ACHIEVEMENTS_MISSING%"=="1" echo [WARN] SteamLadder fallback list was not ready; continuing without it.
 )
 
+:gec_fallbacks
 REM --- Keyless schema fallbacks when generate_emu_config still produced no
 REM     achievements.json: Steam GetGameAchievements -> Steam Community
 REM     embedded JSON -> SteamDB. Writes into the same GEC output folder, so
@@ -731,7 +760,8 @@ REM     every adapter picks it up unchanged.
 if not exist "!GEC_STEAM_SETTINGS!\achievements.json" (
     if defined PY_EXE (
         echo [INFO] generate_emu_config gave no achievement schema - trying fallback sources...
-        "%PY_EXE%" %PY_VER_ARG% "%COMMON_DIR%\achievements_fallback.py" "%gameAppID%" "%gameFolder%\!GEC_STEAM_SETTINGS!"
+        REM "call": under Achievement_Enabler.exe "py" is a .cmd shim - see the update check.
+        call "%PY_EXE%" %PY_VER_ARG% "%COMMON_DIR%\achievements_fallback.py" "%gameAppID%" "%gameFolder%\!GEC_STEAM_SETTINGS!"
         if errorlevel 1 echo [WARN] No fallback source returned achievement data - continuing without achievements.
     ) else (
         echo [WARN] Python not found - achievement schema fallbacks skipped.
