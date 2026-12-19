@@ -83,13 +83,18 @@ REM     If Steam's login servers are down it asks "Steam is down. Keep
 REM     retrying? [y/n]" - "n" is piped in so it never waits for the user.
 REM     core\common\run_gec.ps1 runs it, echoes its output live and follows
 REM     its phase lines ([CM] connect / secure_channel / generating info /
-REM     done); output\<appid> appearing is kept as a fallback marker.
+REM     done). Product info only counts as ready once it is confirmed on
+REM     disk (a fresh, valid product_info.json or fresh steam_settings
+REM     output) - "generating info" is printed before the request runs.
 REM     GEC_LOGIN_TIMEOUT_SEC (90s) is the MAXIMUM allowance for connect +
 REM     login + product info; AE moves on as soon as that phase is reached,
 REM     and an early exit before it is taken immediately as a failure.
 REM     Generation then gets its OWN budget, GEC_TOTAL_TIMEOUT_SEC (10 min),
-REM     counted from when product info was ready. Any failure kills its
-REM     process tree, sets GEC_TIMED_OUT=1 and AE goes to the keyless
+REM     counted from when product info was confirmed. The generator's real
+REM     exit code and its achievements.json decide the result: a non-zero
+REM     exit with a usable schema keeps that output (errorlevel 1); a
+REM     timeout, an early exit or a failed run with no usable schema
+REM     (errorlevel 3-6) sets GEC_TIMED_OUT=1 and AE goes to the keyless
 REM     fallbacks. A timings line is printed so the budgets can be tuned.
 set "GEC_TIMED_OUT="
 if not defined GEC_LOGIN_TIMEOUT_SEC set "GEC_LOGIN_TIMEOUT_SEC=90"
@@ -101,6 +106,20 @@ if exist "output\%gameAppID%" rmdir /S /Q "output\%gameAppID%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\run_gec.ps1" -AppId "%gameAppID%" -LoginTimeoutSec %GEC_LOGIN_TIMEOUT_SEC% -TotalTimeoutSec %GEC_TOTAL_TIMEOUT_SEC%
 if errorlevel 3 set "GEC_TIMED_OUT=1"
 popd
+goto :eof
+
+REM --- Validates !GEC_STEAM_SETTINGS!\achievements.json (core\common\
+REM     check_ach_schema.ps1). Sets ACH_SCHEMA_OK=1 if it is a usable schema.
+REM     A present but unusable file (empty, malformed, no valid entry) is
+REM     renamed to achievements.json.invalid.
+:CheckAchSchema
+set "ACH_SCHEMA_OK=0"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\check_ach_schema.ps1" -Path "%gameFolder%\!GEC_STEAM_SETTINGS!\achievements.json"
+set "ACH_SCHEMA_RC=!errorlevel!"
+if "!ACH_SCHEMA_RC!"=="0" set "ACH_SCHEMA_OK=1"
+if "!ACH_SCHEMA_RC!"=="2" (
+    move /Y "%gameFolder%\!GEC_STEAM_SETTINGS!\achievements.json" "%gameFolder%\!GEC_STEAM_SETTINGS!\achievements.json.invalid" >nul 2>&1
+)
 goto :eof
 
 REM ============================================================================
@@ -713,7 +732,8 @@ REM SteamLadder list would hang the same way, so go straight to the fallbacks.
 if defined GEC_TIMED_OUT goto :gec_fallbacks
 
 set "AE_ACHIEVEMENTS_MISSING=0"
-if not exist "!GEC_STEAM_SETTINGS!\achievements.json" set "AE_ACHIEVEMENTS_MISSING=1"
+call :CheckAchSchema
+if not "!ACH_SCHEMA_OK!"=="1" set "AE_ACHIEVEMENTS_MISSING=1"
 
 if "%AE_ACHIEVEMENTS_MISSING%"=="1" (
     echo [INFO] No achievement data found. Waiting up to 30 seconds for the SteamLadder fallback list...
@@ -752,13 +772,20 @@ if defined TOP_OWNERS_UPDATED (
 REM --- Keyless schema fallbacks when generate_emu_config still produced no
 REM     achievements.json: Steam GetGameAchievements -> Steam Community
 REM     embedded JSON -> SteamDB. Writes into the same GEC output folder, so
-REM     every adapter picks it up unchanged.
-if not exist "!GEC_STEAM_SETTINGS!\achievements.json" (
+REM     every adapter picks it up unchanged. The schema is validated, not just
+REM     checked for existence - an empty or broken file is moved aside as
+REM     achievements.json.invalid so no adapter copies it.
+REM     achievements_fallback.py exit codes: 0 = written, 1 = no source had
+REM     data, 2 = Steam confirms the game has no achievements.
+call :CheckAchSchema
+if not "!ACH_SCHEMA_OK!"=="1" (
     if defined PY_EXE (
-        echo [INFO] generate_emu_config gave no achievement schema - trying fallback sources...
+        echo [INFO] generate_emu_config gave no usable achievement schema - trying fallback sources...
         REM "call": under Achievement_Enabler.exe "py" is a .cmd shim - see the update check.
         call "%PY_EXE%" %PY_VER_ARG% "%COMMON_DIR%\achievements_fallback.py" "%gameAppID%" "%gameFolder%\!GEC_STEAM_SETTINGS!"
-        if errorlevel 1 echo [WARN] No fallback source returned achievement data - continuing without achievements.
+        set "ACH_FB_RC=!errorlevel!"
+        if "!ACH_FB_RC!"=="2" echo [INFO] This game has no achievements - continuing without them.
+        if "!ACH_FB_RC!"=="1" echo [WARN] No fallback source returned achievement data - continuing without achievements.
     ) else (
         echo [WARN] Python not found - achievement schema fallbacks skipped.
     )

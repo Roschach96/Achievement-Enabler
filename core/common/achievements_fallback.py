@@ -14,7 +14,8 @@ Output matches generate_emu_config's format (displayName/description are
 Usage: achievements_fallback.py <appid> <steam_settings_dir> [--languages all|english,german,...]
 Translations: every Steam language is requested; languages the game doesn't
 have (Steam answers in English) are left out.
-Exit code: 0 = achievements.json written, 1 = no source returned usable data.
+Exit code: 0 = achievements.json written, 1 = no source returned usable data,
+           2 = Steam confirms the game has no achievements (nothing written).
 """
 import argparse
 import concurrent.futures
@@ -152,6 +153,31 @@ def _steam_api_lang(appid, lang, params=("language", "l")):
         if achs:
             return achs, param
     return [], None
+
+
+def steam_confirms_no_achievements(appid):
+    """True only when Steam answers both lookups successfully and both say
+    the game has none: the Store lists no achievements AND the keyless
+    GetGameAchievements returns an empty list. A failed request is never
+    taken as "none" - that stays "unknown" and the other sources still run."""
+    try:
+        store = json.loads(http_get(
+            f"https://store.steampowered.com/api/appdetails?appids={appid}&cc=us&l=english"))
+        entry = store.get(str(appid)) or {}
+        if not entry.get("success"):
+            return False
+        total = ((entry.get("data") or {}).get("achievements") or {}).get("total") or 0
+        if int(total) > 0:
+            return False
+    except Exception:
+        return False
+    try:
+        data = json.loads(http_get(
+            f"https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/?appid={appid}&language=english"))
+    except Exception:
+        return False
+    resp = data.get("response") if isinstance(data, dict) else None
+    return isinstance(resp, dict) and not (resp.get("achievements") or [])
 
 
 # ── 2. Steam Community embedded JSON ────────────────────────────────────────
@@ -622,6 +648,11 @@ def main():
             print(f"[INFO] Achievement fallback: {len(achs)} achievements from {label}.")
             return 0
         print(f"[INFO]   {label}: no usable achievements.")
+        if fn is sources[0][1] and steam_confirms_no_achievements(appid):
+            # Confirmed "no achievements" is not the same as broken output -
+            # no point scraping the Community page or SteamDB for it.
+            print("[INFO] Achievement fallback: Steam confirms this game has no achievements.")
+            return 2
     print("[WARN] Achievement fallback: no source returned usable achievements.")
     return 1
 
