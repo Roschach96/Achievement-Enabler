@@ -70,8 +70,10 @@ if (-not (Test-Path -LiteralPath $steamSettings)) {
 }
 
 # ── Step 1b: "SteamStub avoider" DLLs (Goldberg-family only) ───────────────
-# steamstub_x32.dll / steamstub_x64.dll ship inside adapters\steam_coldclient\
-# (next to this script) - never in the game folder or in a shared template -
+# steamstub_x32.dll / steamstub_x64.dll: taken from
+# %AE_STATE_DIR%\adapters\steam_coldclient\ (copied next to this script by
+# sync_thirdparty_adapters.ps1), else from adapters\steam_coldclient\ next to
+# the .bat as before - never from the game folder or a shared template -
 # since they're only ever needed for this adapter.
 $extraDlls = Join-Path $coldClientPath "extra_dlls"
 if (-not (Test-Path -LiteralPath $extraDlls)) {
@@ -84,7 +86,7 @@ foreach ($stub in @('steamstub_x32.dll', 'steamstub_x64.dll')) {
         Copy-Item -LiteralPath $src -Destination $extraDlls -Force
         Write-Host "[INFO] Copied $stub into: $extraDlls"
     } else {
-        Write-Host "[WARN] $stub not found at: $src (expected inside adapters\steam_coldclient\)"
+        Write-Host "[WARN] $stub not found at: $src (put it in $env:AE_STATE_DIR\adapters\steam_coldclient\ or adapters\steam_coldclient\ next to the .bat)"
         $missingStubs += $stub
     }
 }

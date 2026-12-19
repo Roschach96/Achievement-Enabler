@@ -60,6 +60,35 @@ if ($adapterJsons.Count -eq 0 -or $missingCore.Count -gt 0) {
     Ok "AE files complete ($($adapterJsons.Count) adapters)."
 }
 
+# 1b. Third-party adapter files (not part of AE - the user keeps them in
+#     <StateDir>\adapters\<id>\, sync_thirdparty_adapters.ps1 copies them in;
+#     files already in adapters\<id>\ next to the .bat still count).
+#     Only a WARN: each set is needed only for its own platform.
+$tpRoot = Join-Path $StateDir 'adapters'
+$tpMissing = @()
+foreach ($j in $adapterJsons) {
+    try { $meta = Get-Content -LiteralPath $j.FullName -Raw | ConvertFrom-Json } catch { continue }
+    $want = @($meta.thirdparty_files) | Where-Object { $_ }
+    if (-not $want) { continue }
+    $miss = @($want | Where-Object {
+        $top = ($_ -split '[\\/]')[0]
+        if ($top -match '[\*\?]') {
+            -not (Get-ChildItem -LiteralPath $j.DirectoryName -Directory -Filter $top -ErrorAction SilentlyContinue | Select-Object -First 1)
+        } else {
+            -not (Test-Path -LiteralPath (Join-Path $j.DirectoryName $_))
+        }
+    })
+    if ($miss.Count -gt 0) { $tpMissing += "$($meta.id): $($miss -join ', ')" }
+}
+if ($tpMissing.Count -eq 0) {
+    Ok "Third-party adapter files found."
+} else {
+    Warn "Third-party adapter files missing (only needed for that platform):"
+    foreach ($m in $tpMissing) { Hint "- $m" }
+    Hint "Get them from the forum (see the README) and put them in: $tpRoot\<adapter id>\"
+    Hint "(adapters\<adapter id>\ next to the .bat still works too)."
+}
+
 # 2. Path characters that break cmd.exe (delayed expansion eats '!', so
 #    check the real working directory, not the already-mangled -GameFolder)
 $realFolder = (Get-Location).Path

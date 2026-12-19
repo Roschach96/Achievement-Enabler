@@ -17,7 +17,9 @@
 #     back to the top-level <buildMetaData><requirements osReqs64Bit>
 #     attribute only if no per-launcher entry matches).
 #   Both anadius32.dll and anadius64.dll must be placed at
-#   adapters\ea_origin_emulator\Origin Emulator\ for the copy step to work -
+#   %AE_STATE_DIR%\adapters\ea_origin_emulator\Origin Emulator\ (copied into
+#   adapters\ea_origin_emulator\ by sync_thirdparty_adapters.ps1) or, as
+#   before, adapters\ea_origin_emulator\Origin Emulator\ next to the .bat -
 #   they aren't shipped here, since they're anadius's own emulator binaries.
 #   - Runs Origin Unwrapper\origin_unwrapper.py --add-dll <selected exe>
 #     (installing its requirements.txt via pip first, if present - pip
@@ -202,7 +204,8 @@ if ($null -eq $is64Bit) {
 
     if (-not (Test-Path -LiteralPath $dllSource)) {
         Write-Host "[WARN] $dllSource not found - skipping DLL copy."
-        Write-Host "[WARN] Expected it at: adapters\ea_origin_emulator\Origin Emulator\$dllName"
+        Write-Host "[WARN] Expected it at: $env:AE_STATE_DIR\adapters\ea_origin_emulator\Origin Emulator\$dllName"
+        Write-Host "[WARN] (or adapters\ea_origin_emulator\Origin Emulator\ next to the .bat)"
     } else {
         try {
             Copy-Item -LiteralPath $dllSource -Destination $dllDest -Force
@@ -236,6 +239,8 @@ $fixedExeDest     = $null
 
 if (-not (Test-Path -LiteralPath $unwrapperScript)) {
     Write-Host "[WARN] origin_unwrapper.py not found at: $unwrapperScript - skipping this step."
+    Write-Host "[WARN] Put Origin Unwrapper in: $env:AE_STATE_DIR\adapters\ea_origin_emulator\Origin Unwrapper\"
+    Write-Host "[WARN] (or adapters\ea_origin_emulator\Origin Unwrapper\ next to the .bat)"
 } else {
     $requirementsPath = Join-Path $unwrapperDir "requirements.txt"
     if (Test-Path -LiteralPath $requirementsPath) {

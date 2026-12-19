@@ -7,5 +7,6 @@
     "is_default": true
   },
   "assets_folder_glob": null,
+  "thirdparty_files": ["steamstub_x32.dll", "steamstub_x64.dll"],
   "notes": "Default/fallback adapter. Selected whenever no other adapter's detect.loader_dll_names are found anywhere in the game folder."
 }

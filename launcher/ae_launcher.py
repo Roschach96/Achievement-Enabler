@@ -3,7 +3,8 @@ Achievement_Enabler.exe - single-file launcher (built with PyInstaller).
 
 Normal run (double-click / run from the game folder):
   1. Unpacks the bundled _Achievement_Enabler.bat + core\ + adapters\
-     (incl. the non-GitHub adapter payloads) next to the .exe.
+     next to the .exe. Third-party adapter files are not bundled - the .bat
+     reads them from %SystemDrive%\steamcmd\_AchievementEnabler\adapters\.
   2. Puts a temporary py.cmd / python.cmd shim first on PATH that points
      back at this .exe, so every existing `py` / `python` lookup in the
      .bat and .ps1 files uses the bundled Python - no Python install needed.

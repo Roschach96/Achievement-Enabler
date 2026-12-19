@@ -29,7 +29,9 @@ if ($missing.Count -gt 0) {
 }
 
 # ── Step 0: failsafe - the GoldbergUplayR2-* asset pack must be complete ───
-# Ships inside adapters\ubisoft_uplay_r2\GoldbergUplayR2-*. If it's missing entirely,
+# Taken from %AE_STATE_DIR%\adapters\ubisoft_uplay_r2\GoldbergUplayR2-* (copied into adapters\ubisoft_uplay_r2\
+# by sync_thirdparty_adapters.ps1), else from adapters\ubisoft_uplay_r2\GoldbergUplayR2-* next to
+# the .bat as before. If it's missing entirely,
 # or missing any file below (e.g. a partial/old download), stop here instead
 # of silently producing a broken setup.
 $requiredAssetFiles = @(
@@ -45,7 +47,8 @@ $requiredAssetFiles = @(
 if (-not $assetsDir -or -not (Test-Path -LiteralPath $assetsDir)) {
     Write-Host "[ERROR] Uplay R2 asset pack (GoldbergUplayR2-*) was not found under: $adapterDir"
     Write-Host "[ERROR] Please redownload the latest Uplay R2 emulator files and place the"
-    Write-Host "[ERROR] 'GoldbergUplayR2-*' folder inside adapters\ubisoft_uplay_r2\."
+    Write-Host "[ERROR] 'GoldbergUplayR2-*' folder inside $env:AE_STATE_DIR\adapters\ubisoft_uplay_r2\"
+    Write-Host "[ERROR] (or adapters\ubisoft_uplay_r2\ next to the .bat)."
     exit 1
 }
 
@@ -54,7 +57,7 @@ if ($missingAssets.Count -gt 0) {
     Write-Host "[ERROR] The Uplay R2 asset pack at '$assetsDir' is missing required file(s):"
     foreach ($f in $missingAssets) { Write-Host "  - $f" }
     Write-Host "[ERROR] Please redownload the latest Uplay R2 emulator files and replace the"
-    Write-Host "[ERROR] 'GoldbergUplayR2-*' folder inside adapters\ubisoft_uplay_r2\ with the complete version."
+    Write-Host "[ERROR] 'GoldbergUplayR2-*' folder inside $env:AE_STATE_DIR\adapters\ubisoft_uplay_r2\ (or adapters\ubisoft_uplay_r2\ next to the .bat) with the complete version."
     exit 1
 }
 

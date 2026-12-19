@@ -3,17 +3,20 @@ Builds dist\\Achievement_Enabler.exe (Windows only - PyInstaller can't cross-com
 
   py -3 build\\build_exe.py      (or just double-click build_exe.py)
 
-Bundles _Achievement_Enabler.bat, core\\ and adapters\\ from this folder as they
-are - including any third-party adapter files you put there yourself
-(Origin Emulator, Origin Unwrapper, UplayR1-*, GoldbergUplayR2-*, steamstub
-DLLs... - see the README; .gitignore keeps them out of git).
+Bundles _Achievement_Enabler.bat, core\\ and adapters\\ from this folder.
 
-Optional: --payload <folder> takes the adapter files from another folder
-instead (e.g. an extracted release zip); --payload backup uses AE's Backup
-folder from %SystemDrive%\\steamcmd\\_AchievementEnabler\\backup_folder.cfg.
+Third-party adapter files (each adapter.json's "thirdparty_files": steamstub
+DLLs, UplayR1-*, GoldbergUplayR2-*, Origin Emulator, Origin Unwrapper) are
+never put into the .exe, even if they sit in adapters\\ here. At run time AE
+reads them from %SystemDrive%\\steamcmd\\_AchievementEnabler\\adapters\\<id>\\
+(core\\common\\sync_thirdparty_adapters.ps1).
+
+Login/credential files (dummy_account.txt etc.) are never bundled either.
 """
 import argparse
 import ast
+import fnmatch
+import json
 import importlib.util
 import os
 import shutil
@@ -30,15 +33,11 @@ def pip(*args):
     subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", *args])
 
 
-def find_payload_root(path):
-    """Release zips may or may not wrap everything in one folder."""
-    for dirpath, dirnames, filenames in os.walk(path):
-        if "adapters" in dirnames or "_Achievement_Enabler.bat" in filenames:
-            return dirpath
-    return path
-
-
 IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
+
+# Never shipped in the .exe: credentials, login/session data, generator output.
+SECRET_PATTERNS = ["dummy_account.txt", "my_login.txt", "account_name.txt",
+                   "*refresh*token*", "*.session", "login*.txt", "user_steam_id.txt"]
 
 
 def _force_remove(func, path, _exc):
@@ -47,26 +46,57 @@ def _force_remove(func, path, _exc):
     func(path)
 
 
-def stage(payload, staging):
+def stage(staging):
     if os.path.isdir(staging):
         if sys.version_info >= (3, 12):
             shutil.rmtree(staging, onexc=_force_remove)
         else:
             shutil.rmtree(staging, onerror=_force_remove)
     os.makedirs(staging)
-    if payload:
-        src = find_payload_root(payload)
-        for name in BUNDLE:
-            p = os.path.join(src, name)
-            if os.path.isdir(p):
-                shutil.copytree(p, os.path.join(staging, name), dirs_exist_ok=True, ignore=IGNORE)
-        print(f"[BUILD] Payload taken from: {src}")
-    for name in BUNDLE:  # repo files win
+    for name in BUNDLE:
         p = os.path.join(ROOT, name)
         if os.path.isdir(p):
             shutil.copytree(p, os.path.join(staging, name), dirs_exist_ok=True, ignore=IGNORE)
         else:
             shutil.copy2(p, os.path.join(staging, name))
+    strip_thirdparty(staging)
+    strip_secrets(staging)
+
+
+def _remove(path):
+    if os.path.isdir(path):
+        shutil.rmtree(path, onerror=_force_remove)
+    else:
+        os.chmod(path, stat.S_IWRITE)
+        os.remove(path)
+
+
+def strip_thirdparty(staging):
+    """Drop every adapter's "thirdparty_files" (top-level file or folder,
+    wildcards allowed) from the staged adapters\\."""
+    root = os.path.join(staging, "adapters")
+    for adapter in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        adir = os.path.join(root, adapter)
+        meta = os.path.join(adir, "adapter.json")
+        if not os.path.isfile(meta):
+            continue
+        try:
+            globs = json.load(open(meta, encoding="utf-8-sig")).get("thirdparty_files") or []
+        except ValueError:
+            continue
+        tops = {g.replace("/", "\\").split("\\")[0] for g in globs if g}
+        for entry in os.listdir(adir):
+            if any(fnmatch.fnmatch(entry.lower(), t.lower()) for t in tops):
+                _remove(os.path.join(adir, entry))
+                print(f"[BUILD] Left out third-party file: adapters\\{adapter}\\{entry}")
+
+
+def strip_secrets(staging):
+    for dirpath, dirnames, filenames in os.walk(staging):
+        for f in filenames:
+            if any(fnmatch.fnmatch(f.lower(), p) for p in SECRET_PATTERNS):
+                _remove(os.path.join(dirpath, f))
+                print(f"[BUILD] Left out credential file: {os.path.relpath(os.path.join(dirpath, f), staging)}")
 
 
 def imports_in_tree(staging):
@@ -90,41 +120,12 @@ def imports_in_tree(staging):
     return sorted(n for n in names - local if importlib.util.find_spec(n) is not None)
 
 
-def backup_folder_from_cfg():
-    """AE's own Backup folder (asked once by the .bat) holds the last
-    downloaded release, incl. the non-GitHub adapter files."""
-    cfg = os.path.join(os.environ.get("SystemDrive", "C:") + "\\", "steamcmd",
-                       "_AchievementEnabler", "backup_folder.cfg")
-    try:
-        raw = open(cfg, "rb").read()
-    except OSError:
-        return None
-    # cmd's "echo >file" writes in the console (OEM) codepage, not UTF-8.
-    for enc in ("utf-8-sig", "oem", "mbcs"):
-        try:
-            text = raw.decode(enc)
-            break
-        except (UnicodeDecodeError, LookupError):
-            continue
-    else:
-        text = raw.decode("latin-1")
-    path = (text.splitlines() or [""])[0].strip().strip('"')
-    if path:
-        print(f"[BUILD] Using Backup folder from {cfg}")
-    return path or None
-
-
 def main():
     if os.name != "nt":
         sys.exit("[BUILD] Must run on Windows.")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--payload", help="folder (or 'backup') to take third-party adapter files from")
     ap.add_argument("--out", default=os.path.join(ROOT, "dist"))
     args = ap.parse_args()
-    if args.payload == "backup":
-        args.payload = backup_folder_from_cfg()
-    if args.payload and not os.path.isdir(args.payload):
-        sys.exit(f"[BUILD] Payload folder not found: {args.payload}")
 
     staging = os.path.join(ROOT, "build", "_staging")
     # Remove the previous .exe first, so a failed build can't leave an old
@@ -138,7 +139,7 @@ def main():
             sys.exit(f"[BUILD] Could not delete the previous {old_exe} ({e.strerror}) - "
                      "close it if it is running and try again.")
 
-    stage(args.payload, staging)
+    stage(staging)
 
     pip(*BASE_PACKAGES)
     for dirpath, _, files in os.walk(staging):

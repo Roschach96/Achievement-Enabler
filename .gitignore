@@ -2,12 +2,3 @@
 build/_staging/
 build/_work/
 dist/
-
-# Third-party adapter files (from the forum, not part of this project) -
-# kept locally for building Achievement_Enabler.exe, never committed.
-adapters/ea_origin_emulator/Origin Emulator/
-adapters/ea_origin_emulator/Origin Unwrapper/
-adapters/ubisoft_uplay_r1/UplayR1-*/
-adapters/ubisoft_uplay_r2/GoldbergUplayR2-*/
-adapters/steam_coldclient/steamstub_x32.dll
-adapters/steam_coldclient/steamstub_x64.dll

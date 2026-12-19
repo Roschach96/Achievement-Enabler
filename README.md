@@ -15,7 +15,7 @@ These don't need additional adapter files:
 ## Usage
 
 1. Download the source files from GitHub and the additional adapter files your platform needs (see "Compatible platforms") from the forum
-2. Put the adapter files into their `adapters\<adapter folder>\` as shown in the Layout section below
+2. Put the adapter files into `%SystemDrive%\steamcmd\_AchievementEnabler\adapters\<adapter folder>\` (see "Third-party adapter files" below). Their old place, `adapters\<adapter folder>\` next to the .bat, still works as a fallback
 3. (GOG, EA and Epic don't need this step) Create `%SystemDrive%\steamcmd\_AchievementEnabler\dummy_account.txt` (line 1: username, line 2: password) and fill in your "throwaway Steam account" details
 4. Keep a backup of these files somewhere because the script will delete all script related files from the game's folder after it finishes
 5. Copy all script files to the game's main folder
@@ -23,15 +23,34 @@ These don't need additional adapter files:
 
 ### Optional: build a single Achievement_Enabler.exe
 
-One .exe that contains everything above (scripts + your adapter files) and has Python built in, so Python doesn't need to be installed.
+One .exe that contains the scripts and has Python built in, so Python doesn't need to be installed. Third-party adapter files are never packed into it - the .exe reads them from `%SystemDrive%\steamcmd\_AchievementEnabler\adapters\`, so do step 2 above.
 
-1. Do steps 1-2 above in the downloaded source folder
-2. Install Python 3 (only needed for building) and run from that folder: `py -3 build\build_exe.py`
-3. Copy `dist\Achievement_Enabler.exe` to the game's main folder and run it instead of the .bat (it deletes itself after a completed run, so keep a copy)
+1. Install Python 3 (only needed for building) and run from the downloaded source folder: `py -3 build\build_exe.py`
+2. Copy `dist\Achievement_Enabler.exe` to the game's main folder and run it instead of the .bat (it deletes itself after a completed run, so keep a copy)
 
 ## Settings
 The settings of Achievement Enabler can be found in the folder below where you can change them:
 "%SystemDrive%\steamcmd\\_AchievementEnabler"
+
+## Third-party adapter files
+
+These are not part of this project (not on GitHub, not in the .exe). Keep them here, in the same layout as AE's own `adapters\` folder:
+
+```
+%SystemDrive%\steamcmd\_AchievementEnabler\adapters\
+ ├─ ea_origin_emulator\
+ │  ├─ Origin Emulator\             <- anadius32.dll, anadius64.dll (+ online variants)
+ │  └─ Origin Unwrapper\            <- origin_unwrapper.py, requirements.txt, ...
+ ├─ steam_coldclient\
+ │  ├─ steamstub_x32.dll
+ │  └─ steamstub_x64.dll
+ ├─ ubisoft_uplay_r1\
+ │  └─ UplayR1-*\                   <- upc_r1/uplay_r1 .ini + loader DLLs
+ └─ ubisoft_uplay_r2\
+    └─ GoldbergUplayR2-*\           <- upc_r2/uplay_r2 .ini + loader DLLs + achievements_schema_example.json
+```
+
+Each run checks this folder first and copies what it finds into its own `adapters\` folder; anything missing there is taken from `adapters\` next to the .bat. The setup check at the start lists what is missing. Keep only one `UplayR1-*` / `GoldbergUplayR2-*` folder (if there are more, the newest is used).
 
 ## Layout
 

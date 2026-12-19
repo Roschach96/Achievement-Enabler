@@ -242,8 +242,17 @@ if defined UPDATE_AVAILABLE (
 if not exist "%SystemDrive%\steamcmd" mkdir "%SystemDrive%\steamcmd"
 
 REM ========================================
-REM Setup checklist: AE files, path, write access, Python, GitHub,
-REM tracker app. Exit 1 = at least one hard failure.
+REM Third-party adapter files (steamstub DLLs, Uplay R1/R2 packs, Origin
+REM Emulator / Unwrapper) are read from %AE_STATE_DIR%\adapters\<adapter id>\
+REM first (never in the .exe or on GitHub) and copied into this run's
+REM adapters\. Anything not there is still used from adapters\<adapter id>\
+REM next to the .bat, as before.
+REM ========================================
+powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\sync_thirdparty_adapters.ps1" -StateDir "%AE_STATE_DIR%" -AdaptersRoot "%ADAPTERS_ROOT%"
+
+REM ========================================
+REM Setup checklist: AE files, third-party adapter files, path, write
+REM access, Python, GitHub, tracker app. Exit 1 = at least one hard failure.
 REM ========================================
 powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\preflight_check.ps1" -GameFolder "%gameFolder%" -StateDir "%AE_STATE_DIR%" -CoreRoot "%CORE_DIR%" -AdaptersRoot "%ADAPTERS_ROOT%"
 if errorlevel 1 (
@@ -852,7 +861,8 @@ if exist "%gameFolder%\_ae_missing_stubs.cmd" (
 if defined AE_MISSING_STUBS (
     echo.
     echo [WARNING] The following SteamStub-avoider DLL^(s^) are missing from:
-    echo [WARNING]   .\adapters\steam_coldclient\
+    echo [WARNING]   %AE_STATE_DIR%\adapters\steam_coldclient\
+    echo [WARNING]   ^(or .\adapters\steam_coldclient\ next to the .bat^)
     echo [WARNING]   %AE_MISSING_STUBS%
     echo [WARNING] Without them, some games protected by SteamStub
     echo [WARNING] may fail to launch correctly.
