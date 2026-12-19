@@ -81,29 +81,25 @@ REM     generate_emu_config to keep output out of the game root.
 :RunGec
 REM     If Steam's login servers are down it asks "Steam is down. Keep
 REM     retrying? [y/n]" - "n" is piped in so it never waits for the user.
-REM     It can also hang silently on the Steam login. It only creates its
-REM     output\<appid> folder once logged in and generating, so: if that
-REM     folder hasn't appeared within GEC_LOGIN_TIMEOUT_SEC (5s), the login
-REM     is treated as failed - its process tree is killed, GEC_TIMED_OUT=1 is
-REM     set and AE goes on to the keyless fallbacks. Once logged in it may
-REM     run up to GEC_TOTAL_TIMEOUT_SEC (10 min) to download everything.
+REM     core\common\run_gec.ps1 runs it, echoes its output live and follows
+REM     its phase lines ([CM] connect / secure_channel / generating info /
+REM     done); output\<appid> appearing is kept as a fallback marker.
+REM     GEC_LOGIN_TIMEOUT_SEC (90s) is the MAXIMUM allowance for connect +
+REM     login + product info; AE moves on as soon as that phase is reached,
+REM     and an early exit before it is taken immediately as a failure.
+REM     Generation then gets its OWN budget, GEC_TOTAL_TIMEOUT_SEC (10 min),
+REM     counted from when product info was ready. Any failure kills its
+REM     process tree, sets GEC_TIMED_OUT=1 and AE goes to the keyless
+REM     fallbacks. A timings line is printed so the budgets can be tuned.
 set "GEC_TIMED_OUT="
-if not defined GEC_LOGIN_TIMEOUT_SEC set "GEC_LOGIN_TIMEOUT_SEC=5"
+if not defined GEC_LOGIN_TIMEOUT_SEC set "GEC_LOGIN_TIMEOUT_SEC=90"
 if not defined GEC_TOTAL_TIMEOUT_SEC set "GEC_TOTAL_TIMEOUT_SEC=600"
 pushd generate_emu_config
 REM A leftover output folder (e.g. from an aborted run) would look like a
 REM successful login, so start clean.
 if exist "output\%gameAppID%" rmdir /S /Q "output\%gameAppID%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$out = Join-Path (Get-Location).Path ('output\' + $env:gameAppID); $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/c echo n| generate_emu_config -aw ' + $env:gameAppID) -WorkingDirectory (Get-Location).Path -NoNewWindow -PassThru; $start = [DateTime]::UtcNow; while (-not $p.HasExited) { $t = ([DateTime]::UtcNow - $start).TotalSeconds; if ((-not (Test-Path -LiteralPath $out)) -and $t -ge [int]$env:GEC_LOGIN_TIMEOUT_SEC) { taskkill /T /F /PID $p.Id 2>&1 | Out-Null; exit 3 }; if ($t -ge [int]$env:GEC_TOTAL_TIMEOUT_SEC) { taskkill /T /F /PID $p.Id 2>&1 | Out-Null; exit 4 }; Start-Sleep -Milliseconds 250 }; exit 0"
-if errorlevel 4 (
-    set "GEC_TIMED_OUT=1"
-    echo.
-    echo [WARN] generate_emu_config did not finish within %GEC_TOTAL_TIMEOUT_SEC% seconds - stopped it, using the fallback sources instead.
-) else if errorlevel 3 (
-    set "GEC_TIMED_OUT=1"
-    echo.
-    echo [WARN] Steam login did not succeed within %GEC_LOGIN_TIMEOUT_SEC% seconds - stopped generate_emu_config, using the fallback sources instead.
-)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\run_gec.ps1" -AppId "%gameAppID%" -LoginTimeoutSec %GEC_LOGIN_TIMEOUT_SEC% -TotalTimeoutSec %GEC_TOTAL_TIMEOUT_SEC%
+if errorlevel 3 set "GEC_TIMED_OUT=1"
 popd
 goto :eof
 
