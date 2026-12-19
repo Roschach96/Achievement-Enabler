@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-set "AE_VERSION=V6.4"
+set "AE_VERSION=V6.5"
 
 REM ============================================================================
 REM DEBUG LOGGING TOGGLE
@@ -722,6 +722,20 @@ if defined TOP_OWNERS_UPDATED (
     )
 ) else (
     if "%AE_ACHIEVEMENTS_MISSING%"=="1" echo [WARN] SteamLadder fallback list was not ready; continuing without it.
+)
+
+REM --- Keyless schema fallbacks when generate_emu_config still produced no
+REM     achievements.json: Steam GetGameAchievements -> Steam Community
+REM     embedded JSON -> SteamDB. Writes into the same GEC output folder, so
+REM     every adapter picks it up unchanged.
+if not exist "!GEC_STEAM_SETTINGS!\achievements.json" (
+    if defined PY_EXE (
+        echo [INFO] generate_emu_config gave no achievement schema - trying fallback sources...
+        "%PY_EXE%" %PY_VER_ARG% "%COMMON_DIR%\achievements_fallback.py" "%gameAppID%" "%gameFolder%\!GEC_STEAM_SETTINGS!"
+        if errorlevel 1 echo [WARN] No fallback source returned achievement data - continuing without achievements.
+    ) else (
+        echo [WARN] Python not found - achievement schema fallbacks skipped.
+    )
 )
 
 REM Achievement Watcher schema: -aw ships it extracted under "Achievement Watcher\steam_cache\schema"
