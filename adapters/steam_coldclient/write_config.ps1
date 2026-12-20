@@ -110,7 +110,10 @@ if (Test-Path -LiteralPath $outputDir) {
             Copy-Item -LiteralPath $src -Destination $steamSettings -Force
         }
     }
-    foreach ($dir in @('img', 'controller')) {
+    # ach_images\ (+ ach_images\locked\) is the new generator's image folder,
+    # referenced by relative paths in achievements.json - copied whole.
+    # img\ is the legacy folder (older generator builds and the fallbacks).
+    foreach ($dir in @('ach_images', 'img', 'controller')) {
         $src = Join-Path $srcSettings $dir
         if (Test-Path -LiteralPath $src) {
             Copy-Item -Path $src -Destination $steamSettings -Recurse -Force

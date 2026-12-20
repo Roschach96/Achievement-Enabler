@@ -83,9 +83,11 @@ REM     If Steam's login servers are down it asks "Steam is down. Keep
 REM     retrying? [y/n]" - "n" is piped in so it never waits for the user.
 REM     core\common\run_gec.ps1 runs it, echoes its output live and follows
 REM     its phase lines ([CM] connect / secure_channel / generating info /
-REM     done). Product info only counts as ready once it is confirmed on
-REM     disk (a fresh, valid product_info.json or fresh steam_settings
-REM     output) - "generating info" is printed before the request runs.
+REM     done) and, through -conlog, connection_log.txt (login ok/failed - a
+REM     failed login goes to the fallbacks at once). Product info only counts
+REM     as ready once it is confirmed on disk (a fresh, valid
+REM     output\<appid>\info\product_info.json or app_details.json) -
+REM     "generating info" is printed before the request runs.
 REM     GEC_LOGIN_TIMEOUT_SEC (90s) is the MAXIMUM allowance for connect +
 REM     login + product info; AE moves on as soon as that phase is reached,
 REM     and an early exit before it is taken immediately as a failure.
@@ -937,7 +939,15 @@ REM ========================================
 echo Creating desktop shortcut...
 set "AE_EXE_PATH=%SELECTED_EXE%"
 set "AE_DESTINATION=%destination%"
+for /f "delims=" %%T in ('powershell -NoProfile -Command "Get-Date -Format s"') do set "AE_SHORTCUT_SINCE=%%T"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%AE_ADAPTER_DIR%\make_shortcut.ps1"
+REM Optional personal hook (gitignored, not part of the project): runs only
+REM if shortcut_to_start.ps1 exists in %AE_STATE_DIR% or next to the .bat -
+REM moves the new shortcut to the Start Menu and pins it.
+set "AE_PERSONAL_HOOK="
+if exist "%AE_STATE_DIR%\shortcut_to_start.ps1" set "AE_PERSONAL_HOOK=%AE_STATE_DIR%\shortcut_to_start.ps1"
+if not defined AE_PERSONAL_HOOK if exist "%TOOLS_DIR%shortcut_to_start.ps1" set "AE_PERSONAL_HOOK=%TOOLS_DIR%shortcut_to_start.ps1"
+if defined AE_PERSONAL_HOOK powershell -NoProfile -ExecutionPolicy Bypass -File "%AE_PERSONAL_HOOK%" -Since "%AE_SHORTCUT_SINCE%"
 echo.
 
 REM ========================================
@@ -1016,6 +1026,7 @@ if exist "_ae_deleted_cfg_dirs.txt"                 del /Q "_ae_deleted_cfg_dirs
 if defined AE_ASSETS_DIR if exist "%AE_ASSETS_DIR%" rmdir /S /Q "%AE_ASSETS_DIR%"
 
 if exist "dummy_account.txt"                        del /Q "dummy_account.txt"
+if exist "%TOOLS_DIR%shortcut_to_start.ps1" del /Q "%TOOLS_DIR%shortcut_to_start.ps1"
 if exist "README.md"                                del /Q "README.md"
 if exist "%AE_STATE_DIR%\ae_top_owners_update.log"  del /Q "%AE_STATE_DIR%\ae_top_owners_update.log"
 if exist "%AE_STATE_DIR%\ae_update_check.log"       del /Q "%AE_STATE_DIR%\ae_update_check.log"

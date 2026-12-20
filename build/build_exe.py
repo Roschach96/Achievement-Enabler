@@ -37,7 +37,8 @@ IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
 
 # Never shipped in the .exe: credentials, login/session data, generator output.
 SECRET_PATTERNS = ["dummy_account.txt", "my_login.txt", "account_name.txt",
-                   "*refresh*token*", "*.session", "login*.txt", "user_steam_id.txt"]
+                   "refresh_tokens.json", "*refresh*token*", "connection_log.txt",
+                   "*.session", "login*.txt", "user_steam_id.txt"]
 
 
 def _force_remove(func, path, _exc):
