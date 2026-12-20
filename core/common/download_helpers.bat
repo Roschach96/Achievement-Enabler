@@ -45,7 +45,7 @@ REM ==========================================================================
 REM :FetchCoreTools  <GameFolder>  <CacheDir>
 REM
 REM Downloads/extracts GBE Fork ("release\", GitHub) and GSE Tools
-REM ("generate_emu_config\", CHESIRE's fork from Pixeldrain - see GSE_PD_LIST)
+REM ("generate_emu_config\", CHESIRE's fork via schema_parse - see GSE_MANIFEST_URL)
 REM into <GameFolder>, using <CacheDir> as the persistent download cache.
 REM Both adapters (Goldberg and Uplay R2) consume these same two folders, so
 REM this only needs to run once regardless of which adapter is selected.
@@ -55,8 +55,10 @@ REM ==========================================================================
 :FetchCoreTools
 set "FCT_GAME_FOLDER=%~2"
 set "FCT_CACHE_DIR=%~3"
-REM CHESIRE's generate_emu_config fork: https://pixeldrain.com/l/<GSE_PD_LIST>
-set "GSE_PD_LIST=N77zQFPh"
+REM CHESIRE's generate_emu_config fork, published by JokerVerse as schema_parse.zip.
+REM Fixed URL; each update gets a new version + SHA-256 in this manifest.
+set "GSE_MANIFEST_URL=https://github.com/PSerban93/Achievements/raw/main/tools/schema_parse.version.json"
+set "GSE_PAGE_URL=https://github.com/PSerban93/Achievements/tree/main/tools"
 
 if not exist "%FCT_CACHE_DIR%" (
     mkdir "%FCT_CACHE_DIR%"
@@ -84,13 +86,13 @@ if exist "%TEMP%\gbe_skip.cmd" (
     del "%TEMP%\gbe_skip.cmd" >nul 2>&1
 )
 
-REM GSE Tools: newest .7z in the Pixeldrain list. Its upload date (YYYY_MM_DD)
-REM is the tag - cached as <CacheDir>\gse_fork_tools\<tag>\.
+REM GSE Tools: "version" from schema_parse.version.json is the tag (opaque,
+REM incl. its revision suffix) - cached as <CacheDir>\gse_fork_tools\<version>\.
 set "GSE_LATEST="
-set "GSE_PD_ID="
-set "GSE_PD_NAME="
+set "GSE_ZIP_URL="
+set "GSE_ZIP_SHA256="
 set "GSE_CHECK_CMD=%TEMP%\ae_gse_check_%RANDOM%.cmd"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pixeldrain_gse.ps1" -Mode Check -ListId "%GSE_PD_LIST%" -ResultCmd "%GSE_CHECK_CMD%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0schema_parse_gse.ps1" -Mode Check -ManifestUrl "%GSE_MANIFEST_URL%" -ResultCmd "%GSE_CHECK_CMD%"
 if exist "%GSE_CHECK_CMD%" call "%GSE_CHECK_CMD%"
 del "%GSE_CHECK_CMD%" >nul 2>&1
 set "GSE_CHECK_CMD="
@@ -126,7 +128,8 @@ if "%GBE_SKIP_DL%"=="1" echo [INFO] GBE Fork is up to date and already cached - 
 if "%GSE_SKIP_DL%"=="1" echo [INFO] GSE Tools is up to date and already cached - skipping.
 
 set "SEVENZR_PATH="
-if "%GBE_SKIP_EX%"=="1" if "%GSE_SKIP_EX%"=="1" goto :fct_skip_7zr
+REM 7zr is only needed for GBE Fork - schema_parse is a .zip.
+if "%GBE_SKIP_EX%"=="1" goto :fct_skip_7zr
 echo Downloading 7zr.exe...
 call :DownloadGitHubAsset "ip7z" "7zip" "7zr.exe" "%FCT_CACHE_DIR%"
 if errorlevel 1 (
@@ -203,9 +206,9 @@ if defined MISSING_LOADER (
 echo GitHub download cache kept at %FCT_CACHE_DIR%
 exit /b 0
 
-REM :ExtractGbe / :ExtractGse are internal-only helpers used by :FetchCoreTools,
+REM :ExtractGbe is an internal-only helper used by :FetchCoreTools,
 REM called via plain same-file "call :Label" (not reachable through the
-REM external mode dispatch at the top). Each runs as its own batch statement,
+REM external mode dispatch at the top). It runs as its own batch statement,
 REM so %GBE_ARCHIVE_PATH% / %DL_SELECTED_PATH% etc. are expanded fresh at
 REM execution time - avoiding the classic "()-block expands all %VAR% once,
 REM before any command inside it runs" trap that caused an empty archive
@@ -224,38 +227,28 @@ if errorlevel 1 (
 del "%GBE_ARCHIVE_PATH%" >nul 2>&1
 exit /b 0
 
-:ExtractGse
-for %%P in ("%GSE_TOOLS_ARCHIVE_PATH%\..") do set "GSE_TAG=%%~nxP"
-echo Extracting GSE Tools to cache...
-"%SEVENZR_PATH%" x -y "%GSE_TOOLS_ARCHIVE_PATH%" -o"%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%"
-if errorlevel 1 (
-    echo [ERROR] Extraction failed
-    exit /b 1
-)
-del "%GSE_TOOLS_ARCHIVE_PATH%" >nul 2>&1
+REM :FetchGse - internal-only. Downloads schema_parse.zip, verifies its
+REM SHA-256 and extracts it into <CacheDir>\gse_fork_tools\<GSE_TAG>\generate_emu_config\
+REM (all done by schema_parse_gse.ps1 - no 7zr needed).
+REM Download/verify failure -> falls back to the newest valid cached tag, if any.
+:FetchGse
+echo Downloading GSE Tools ^(CHESIRE's generate_emu_config, schema_parse %GSE_TAG%^)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0schema_parse_gse.ps1" -Mode Download -Url "%GSE_ZIP_URL%" -Sha256 "%GSE_ZIP_SHA256%" -OutDir "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%"
+if errorlevel 1 goto :fg_failed
 REM New version is in place - drop every other gse_fork_tools\<tag>\ folder
-REM (incl. the old GitHub 2026_02_16 one).
+REM (incl. the old Pixeldrain YYYY_MM_DD and GitHub 2026_02_16 ones).
 for /d %%D in ("%FCT_CACHE_DIR%\gse_fork_tools\*") do if /I not "%%~nxD"=="%GSE_TAG%" (
     rmdir /S /Q "%%D" >nul 2>&1
     echo [INFO] Removed old cached version: %%~nxD
 )
 exit /b 0
-
-REM :FetchGse - internal-only. Downloads CHESIRE's archive into
-REM <CacheDir>\gse_fork_tools\<GSE_TAG>\ and extracts it there (:ExtractGse).
-REM Download failure -> falls back to the newest valid cached tag, if any.
-:FetchGse
-echo Downloading GSE Tools ^(CHESIRE's generate_emu_config fork^) from Pixeldrain...
-set "GSE_TOOLS_ARCHIVE_PATH=%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%\%GSE_PD_NAME%"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pixeldrain_gse.ps1" -Mode Download -FileId "%GSE_PD_ID%" -OutFile "%GSE_TOOLS_ARCHIVE_PATH%"
-if not errorlevel 1 goto :ExtractGse
-rd "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%" >nul 2>&1
+:fg_failed
 call :FindCachedTags
 if not defined OP_GSE_CACHED (
-    echo [ERROR] Failed to download GSE Tools from Pixeldrain and no cached copy exists
+    echo [ERROR] Failed to download GSE Tools ^(schema_parse^) and no cached copy exists
     exit /b 1
 )
-echo [WARN] Pixeldrain download failed. Using cached GSE Tools %OP_GSE_CACHED%.
+echo [WARN] schema_parse download failed. Using cached GSE Tools %OP_GSE_CACHED%.
 set "GSE_TAG=%OP_GSE_CACHED%"
 exit /b 0
 
@@ -274,7 +267,7 @@ REM ==========================================================================
 set "OP_AFTER_GUIDE=0"
 echo.
 if "%GBE_UNREACHABLE%"=="1" echo [WARN] Could not reach GitHub to check the latest GBE Fork release.
-if "%GSE_UNREACHABLE%"=="1" echo [WARN] Could not reach Pixeldrain to check the latest GSE Tools upload.
+if "%GSE_UNREACHABLE%"=="1" echo [WARN] Could not read schema_parse.version.json to check the latest GSE Tools version.
 :op_recheck
 call :FindCachedTags
 set "OP_CACHE_OK=1"
@@ -319,7 +312,7 @@ exit /b 0
 
 :op_github
 if "%GBE_UNREACHABLE%"=="1" start "" "https://github.com/Detanup01/gbe_fork/releases/latest"
-if "%GSE_UNREACHABLE%"=="1" start "" "https://pixeldrain.com/l/%GSE_PD_LIST%"
+if "%GSE_UNREACHABLE%"=="1" start "" "%GSE_PAGE_URL%"
 call :OfflineGuide
 set "OP_AFTER_GUIDE=1"
 echo   1. Re-check the cache (after extracting the files)
@@ -346,7 +339,7 @@ set "OP_CMD="
 exit /b 0
 
 REM Step-by-step manual install guide matching the layout :ExtractGbe /
-REM :ExtractGse produce. Only shows the section(s) for unreachable tools.
+REM schema_parse_gse.ps1 produce. Only shows the section(s) for unreachable tools.
 :OfflineGuide
 set "OG_7ZR="
 for /f "delims=" %%F in ('dir /S /B "%FCT_CACHE_DIR%\7zip\7zr.exe" 2^>nul') do set "OG_7ZR=%%F"
@@ -384,15 +377,16 @@ echo      NOT ...\vs22\release\release\  and NOT ...\vs22\emu-win-release-vs22\r
 echo.
 :og_gse
 if not "%GSE_UNREACHABLE%"=="1" goto :og_end
-echo  --- GSE Tools  [pixeldrain.com/l/%GSE_PD_LIST% - CHESIRE's fork] -------
-echo   1. Download the .7z file from the list ^(e.g. win.7z^).
-echo   2. Create this folder, [DATE] = its "Uploaded on" date as YYYY_MM_DD:
-echo        %FCT_CACHE_DIR%\gse_fork_tools\[DATE]
-echo   3. Extract the .7z into it.
+echo  --- GSE Tools  [PSerban93/Achievements tools - CHESIRE's fork] --------
+echo   1. Download schema_parse.zip and open schema_parse.version.json.
+echo   2. Create this folder, [VERSION] = the "version" value exactly
+echo      as written in the .json ^(e.g. 2026-12-20.1^):
+echo        %FCT_CACHE_DIR%\gse_fork_tools\[VERSION]\generate_emu_config
+echo   3. Extract schema_parse.zip into that generate_emu_config folder.
 echo   4. Check the result - it must look exactly like this:
-echo        ...\gse_fork_tools\[DATE]\generate_emu_config\generate_emu_config.exe
-echo        ...\gse_fork_tools\[DATE]\parse_achievements_schema\
-echo        ...\gse_fork_tools\[DATE]\parse_controller_vdf\
+echo        ...\gse_fork_tools\[VERSION]\generate_emu_config\generate_emu_config.exe
+echo        ...\gse_fork_tools\[VERSION]\generate_emu_config\_internal\
+echo      NOT ...\generate_emu_config\schema_parse\generate_emu_config.exe
 echo.
 :og_end
 echo  When done, come back here and press 1 to re-check.
