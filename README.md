@@ -63,6 +63,7 @@ core/
     ├─ shared_find_appid.ps1           <- Steam Store AppID lookup by folder name
     ├─ shared_parse_launch_args.ps1    <- Checks if the game needs any launch arguments to make achievemens work
     ├─ update_top_owners.py            <- Tries to create a list of profiles with newest games so achievement info can be collected
+    ├─ merge_top_owners.ps1            <- Merges new top-owner IDs into the existing lists instead of overwriting them
     └─ check_update.py                 <- Checks GitHub page's releases for updates
 adapters/
  ├─ ea_origin_emulator              <- Origin Emulator (by anadius)

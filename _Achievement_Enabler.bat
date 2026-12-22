@@ -760,13 +760,7 @@ if "%AE_ACHIEVEMENTS_MISSING%"=="1" (
 )
 
     if defined TOP_OWNERS_UPDATED if exist "%TOP_OWNERS_CACHE_FILE%" (
-        copy /Y "%TOP_OWNERS_CACHE_FILE%" "generate_emu_config\top_owners_ids.txt" >nul
-        set "GSE_FORK_TOOLS_DIR=%SystemDrive%\steamcmd\_GBE fork\gse_fork_tools"
-    if exist "!GSE_FORK_TOOLS_DIR!" (
-        for /d %%D in ("!GSE_FORK_TOOLS_DIR!\*") do (
-                if exist "%%D\generate_emu_config" copy /Y "%TOP_OWNERS_CACHE_FILE%" "%%D\generate_emu_config\top_owners_ids.txt" >nul 2>&1
-            )
-        )
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\merge_top_owners.ps1" -Fresh "%TOP_OWNERS_CACHE_FILE%" -GameList "generate_emu_config\top_owners_ids.txt" -CacheRoot "%SystemDrive%\steamcmd\_GBE fork\gse_fork_tools"
     echo [INFO] SteamLadder top-owners cache refreshed.
 )
 
@@ -976,13 +970,7 @@ REM ========================================
 if not defined TOP_OWNERS_UPDATED if "%TOP_OWNERS_STARTED%"=="1" if exist "%TOP_OWNERS_RESULT_CMD%" (
     call "%TOP_OWNERS_RESULT_CMD%"
     if defined TOP_OWNERS_UPDATED if exist "%TOP_OWNERS_CACHE_FILE%" (
-        copy /Y "%TOP_OWNERS_CACHE_FILE%" "generate_emu_config\top_owners_ids.txt" >nul
-        set "GSE_FORK_TOOLS_DIR=%SystemDrive%\steamcmd\_GBE fork\gse_fork_tools"
-        if exist "!GSE_FORK_TOOLS_DIR!" (
-            for /d %%D in ("!GSE_FORK_TOOLS_DIR!\*") do (
-                if exist "%%D\generate_emu_config" copy /Y "%TOP_OWNERS_CACHE_FILE%" "%%D\generate_emu_config\top_owners_ids.txt" >nul 2>&1
-            )
-        )
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%COMMON_DIR%\merge_top_owners.ps1" -Fresh "%TOP_OWNERS_CACHE_FILE%" -GameList "generate_emu_config\top_owners_ids.txt" -CacheRoot "%SystemDrive%\steamcmd\_GBE fork\gse_fork_tools"
         echo [INFO] SteamLadder top-owners cache refreshed.
     )
 )

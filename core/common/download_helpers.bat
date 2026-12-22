@@ -103,7 +103,9 @@ if not defined GSE_LATEST (
 )
 set "GSE_TAG=%GSE_LATEST%"
 set "GSE_CACHED_TXT=no"
-dir /S /B /A-D "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_LATEST%\generate_emu_config\*" >nul 2>&1
+REM Cached = generate_emu_config.exe + _internal\ intact, and version + SHA-256
+REM match the install AE validated (see schema_parse_gse.ps1).
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0schema_parse_gse.ps1" -Mode Validate -OutDir "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_LATEST%" -Version "%GSE_LATEST%" -Sha256 "%GSE_ZIP_SHA256%"
 if not errorlevel 1 set "GSE_CACHED_TXT=yes"
 if "%GSE_CACHED_TXT%"=="yes" set "GSE_SKIP_DL=1"
 if "%GSE_CACHED_TXT%"=="yes" set "GSE_SKIP_EX=1"
@@ -188,6 +190,7 @@ if "%GSE_SKIP_DL%"=="0" call :FetchGse
 if "%GSE_SKIP_DL%"=="0" if errorlevel 1 exit /b 1
 echo Copying GSE Tools files to game folder...
 xcopy "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%\generate_emu_config" "%FCT_GAME_FOLDER%\generate_emu_config\" /E /I /Y /Q
+if not exist "%FCT_GAME_FOLDER%\generate_emu_config\generate_emu_config.exe" echo [WARN] generate_emu_config.exe is missing from the game folder - your antivirus may have removed it. Add the game folder to its exceptions.
 
 set "MISSING_LOADER="
 dir /S /B "%FCT_CACHE_DIR%\gbe_fork\steamclient_loader_x64.exe" >nul 2>&1
@@ -233,7 +236,7 @@ REM (all done by schema_parse_gse.ps1 - no 7zr needed).
 REM Download/verify failure -> falls back to the newest valid cached tag, if any.
 :FetchGse
 echo Downloading GSE Tools ^(CHESIRE's generate_emu_config, schema_parse %GSE_TAG%^)...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0schema_parse_gse.ps1" -Mode Download -Url "%GSE_ZIP_URL%" -Sha256 "%GSE_ZIP_SHA256%" -OutDir "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0schema_parse_gse.ps1" -Mode Download -Url "%GSE_ZIP_URL%" -Version "%GSE_TAG%" -Sha256 "%GSE_ZIP_SHA256%" -OutDir "%FCT_CACHE_DIR%\gse_fork_tools\%GSE_TAG%"
 if errorlevel 1 goto :fg_failed
 REM New version is in place - drop every other gse_fork_tools\<tag>\ folder
 REM (incl. the old Pixeldrain YYYY_MM_DD and GitHub 2026_02_16 ones).
@@ -326,13 +329,17 @@ echo [INFO] Exiting at user request.
 exit /b 1
 
 REM Offline cache scan: newest tag folder (by LastWriteTime) whose expected
-REM sub-folders exist and contain files. Same rule as Test-CachedTag above.
+REM sub-folders exist and contain files (GBE Fork, same rule as Test-CachedTag
+REM above) or that passes schema_parse_gse.ps1 -Mode FindCached (GSE Tools).
 REM Sets OP_GBE_CACHED / OP_GSE_CACHED (empty if none).
 :FindCachedTags
 set "OP_GBE_CACHED="
 set "OP_GSE_CACHED="
 set "OP_CMD=%TEMP%\ae_cached_tags_%RANDOM%.cmd"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$root=$env:FCT_CACHE_DIR; $q=[char]34; function Test-Sub($repo,$tag,$sub) { $p=Join-Path (Join-Path (Join-Path $root $repo) $tag) $sub; if(-not(Test-Path -LiteralPath $p)){return $false}; return [bool](Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1) }; function Get-Newest($repo,$subs) { $b=Join-Path $root $repo; if(-not(Test-Path -LiteralPath $b)){return $null}; foreach($d in @(Get-ChildItem -LiteralPath $b -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) { $ok=$true; foreach($s in $subs){ if(-not(Test-Sub $repo $d.Name $s)){$ok=$false; break} }; if($ok){return $d.Name} }; return $null }; $l=@(); $g=Get-Newest 'gbe_fork' @('vs22\release','vs26\release'); if($g){$l+=('set '+$q+'OP_GBE_CACHED='+$g+$q)}; $t=Get-Newest 'gse_fork_tools' @('generate_emu_config'); if($t){$l+=('set '+$q+'OP_GSE_CACHED='+$t+$q)}; if($l){[System.IO.File]::WriteAllLines($env:OP_CMD,$l,[System.Text.Encoding]::ASCII)}"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$root=$env:FCT_CACHE_DIR; $q=[char]34; function Test-Sub($repo,$tag,$sub) { $p=Join-Path (Join-Path (Join-Path $root $repo) $tag) $sub; if(-not(Test-Path -LiteralPath $p)){return $false}; return [bool](Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1) }; function Get-Newest($repo,$subs) { $b=Join-Path $root $repo; if(-not(Test-Path -LiteralPath $b)){return $null}; foreach($d in @(Get-ChildItem -LiteralPath $b -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) { $ok=$true; foreach($s in $subs){ if(-not(Test-Sub $repo $d.Name $s)){$ok=$false; break} }; if($ok){return $d.Name} }; return $null }; $l=@(); $g=Get-Newest 'gbe_fork' @('vs22\release','vs26\release'); if($g){$l+=('set '+$q+'OP_GBE_CACHED='+$g+$q)}; if($l){[System.IO.File]::WriteAllLines($env:OP_CMD,$l,[System.Text.Encoding]::ASCII)}"
+if exist "%OP_CMD%" call "%OP_CMD%"
+del "%OP_CMD%" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0schema_parse_gse.ps1" -Mode FindCached -Root "%FCT_CACHE_DIR%\gse_fork_tools" -ResultCmd "%OP_CMD%"
 if exist "%OP_CMD%" call "%OP_CMD%"
 del "%OP_CMD%" >nul 2>&1
 set "OP_CMD="

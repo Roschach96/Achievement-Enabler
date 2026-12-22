@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -119,6 +120,15 @@ async def scrape_steam_ids_with_playwright():
             await browser.close()
 
 
+def merge_existing(steam_ids, existing_path):
+    """Fresh IDs first, then the IDs already in existing_path (no duplicates)."""
+    if not existing_path or not Path(existing_path).is_file():
+        return steam_ids
+    lines = Path(existing_path).read_text(encoding="utf-8", errors="ignore").splitlines()
+    old = [x.strip() for x in lines]
+    return list(dict.fromkeys(steam_ids + [x for x in old if len(x) == 17 and x.isdigit()]))
+
+
 def write_txt(output_path, steam_ids):
     output_path.write_text("\n".join(steam_ids) + "\n", encoding="utf-8")
 
@@ -139,6 +149,11 @@ def main():
         default=DEFAULT_TXT_OUTPUT,
         help="Path for the text file with one Steam ID per line.",
     )
+    parser.add_argument(
+        "--merge-with",
+        default=os.environ.get("TOP_OWNERS_CACHE_FILE"),
+        help="Existing list whose IDs are kept (default: AE's cached list).",
+    )
     args = parser.parse_args()
 
     print(f"Updating Steam IDs from steamladder.com (limit: {args.limit})...")
@@ -150,6 +165,7 @@ def main():
             print(f"[ERROR] Not enough Steam IDs found ({len(steam_ids)})")
             return 1
 
+        steam_ids = merge_existing(steam_ids, args.merge_with)
         write_txt(args.txt_output, steam_ids)
         print(f"[OK] Wrote {len(steam_ids)} Steam IDs to {args.txt_output}")
         return 0
