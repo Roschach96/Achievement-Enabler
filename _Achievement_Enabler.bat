@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-set "AE_VERSION=V6.5"
+set "AE_VERSION=V6.6"
 
 REM ============================================================================
 REM DEBUG LOGGING TOGGLE
@@ -448,12 +448,12 @@ if "%AE_ADAPTER_ID%"=="steam_coldclient" (
     for /f "delims=" %%F in ('dir /s /b voices38.dll 2^>nul ^| findstr /I /V /C:"\adapters\" /C:"\core\"') do set "AE_VOICES38_FOUND=1"
     if defined AE_VOICES38_FOUND (
         echo [ERROR] voices38.dll found in the game folder.
-        echo [ERROR] Please reinstall the game without applying the voices38 files, then rerun this script.
+        echo [ERROR] Please reinstall or restore the game files to the state before the voices38 files were applied, then rerun this script.
         pause
         exit /b 1
     )
     echo.
-    echo Please select the Steam release you are using for this game:
+    echo Please select the Steam release files you want to use for this game:
     echo   1 - Clean Steam Files / RUNE Steam release
     echo   2 - voices38 Steam release
     echo   3 - Hypervisor Steam release
